@@ -14,8 +14,8 @@ The project follows semantic versioning and is organized into a Cargo workspace 
 |---|--------|-----------|---------|-------|--------------|--------------|
 | 1 | [x] | Project Foundation | v0.0.1 | Repo, workspace, CI, governance | (root) | None |
 | 2 | [x] | Tensor Engine | v0.1.0 | Tensor ops & linear algebra | llm-tensor | None |
-| 3 | [ ] | Automatic Differentiation | v0.2.0 | Reverse-mode autograd | llm-autograd | llm-tensor |
-| 4 | [ ] | Tokenizer | v0.3.0 | BPE tokenizer | llm-tokenizer | None |
+| 3 | [x] | Automatic Differentiation | v0.2.0 | Reverse-mode autograd | llm-autograd | llm-tensor |
+| 4 | [x] | Tokenizer | v0.3.0 | BPE tokenizer | llm-tokenizer | None |
 | 5 | [ ] | Transformer Architecture | v0.4.0 | Decoder-only Transformer (RoPE, RMSNorm, SwiGLU) | llm-transformer | llm-tensor, llm-autograd |
 | 6 | [ ] | CPU Computation Engine | v0.5.0 | Optimized CPU kernels | llm-compute | llm-tensor, llm-autograd, llm-transformer |
 | 7 | [ ] | Training Engine | v0.6.0 | Training loop, AdamW, checkpoints | llm-training | llm-tensor, llm-autograd, llm-transformer, llm-tokenizer |
@@ -68,7 +68,7 @@ The project follows semantic versioning and is organized into a Cargo workspace 
 | Field | Details |
 |-------|---------|
 | Version | v0.2.0 |
-| Status | [ ] Not started |
+| Status | [x] Complete |
 | Objectives | Reverse-mode autograd; gradient computation for tensors; parameter updates via gradient descent |
 | Planned Implementation | `llm-autograd`: tape-based autograd; forward pass recording; backward pass via chain rule; gradient accumulation/zeroing; scalar & tensor gradients |
 | Dependencies | llm-tensor |
@@ -282,7 +282,9 @@ The project follows semantic versioning and is organized into a Cargo workspace 
 | [ ] | Numerical Stability | Prioritize numerical stability & reproducibility. Deterministic tests where practical. Benchmark claims against documented hardware. |
 | [ ] | Documentation Standards | Distinguish implemented vs planned functionality. Identify incomplete features & future plans. Keep wiki and docs/ synchronized. |
 | [ ] | Versioning | Semantic versioning per milestones above; milestones may be revised as development progresses. |
-| [ ] | Community | GitHub repo organized for community contributions. CONTRIBUTING.md guides new contributors. CODE_OF_CONDUCT.md governs interactions. SECURITY.md handles vulnerability reporting. ### Milestone 4: Tokenizer
+| [ ] | Community | GitHub repo organized for community contributions. CONTRIBUTING.md guides new contributors. CODE_OF_CONDUCT.md governs interactions. SECURITY.md handles vulnerability reporting. |
+
+### Milestone 4: Tokenizer
 
 | Field | Details |
 |-------|---------|
