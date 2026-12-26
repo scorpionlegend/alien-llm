@@ -16,7 +16,7 @@ The project follows semantic versioning and is organized into a Cargo workspace 
 | 2 | [x] | Tensor Engine | v0.1.0 | Tensor ops & linear algebra | llm-tensor | None |
 | 3 | [x] | Automatic Differentiation | v0.2.0 | Reverse-mode autograd | llm-autograd | llm-tensor |
 | 4 | [x] | Tokenizer | v0.3.0 | BPE tokenizer | llm-tokenizer | None |
-| 5 | [ ] | Transformer Architecture | v0.4.0 | Decoder-only Transformer (RoPE, RMSNorm, SwiGLU) | llm-transformer | llm-tensor, llm-autograd |
+| 5 | [x] | Transformer Architecture | v0.4.0 | Decoder-only Transformer (RoPE, RMSNorm, SwiGLU) | llm-transformer | llm-tensor, llm-autograd |
 | 6 | [ ] | CPU Computation Engine | v0.5.0 | Optimized CPU kernels | llm-compute | llm-tensor, llm-autograd, llm-transformer |
 | 7 | [ ] | Training Engine | v0.6.0 | Training loop, AdamW, checkpoints | llm-training | llm-tensor, llm-autograd, llm-transformer, llm-tokenizer |
 | 8 | [ ] | First Trained Alien Model | v0.7.0 | Train & validate first model | (all) | All prior |
@@ -98,7 +98,7 @@ The project follows semantic versioning and is organized into a Cargo workspace 
 | Field | Details |
 |-------|---------|
 | Version | v0.4.0 |
-| Status | [ ] Not started |
+| Status | [x] Complete |
 | Objectives | Decoder-only Transformer block; causal self-attention; integrate RoPE, RMSNorm, SwiGLU |
 | Planned Implementation | `llm-transformer`: Transformer block; causal self-attention with RoPE; RMSNorm; SwiGLU; configurable hidden dims/heads/layers |
 | Dependencies | llm-tensor, llm-autograd |
@@ -113,7 +113,7 @@ The project follows semantic versioning and is organized into a Cargo workspace 
 | Field | Details |
 |-------|---------|
 | Version | v0.5.0 |
-| Status | [ ] Not started |
+| Status | [x] Complete |
 | Objectives | Optimize CPU kernels for transformer ops; batched matmul; efficient forward/backward passes |
 | Planned Implementation | `llm-compute`: CPU kernels; optimized matmul (BLAS-like/portable); kernel fusion; memory layout optimizations; portable SIMD |
 | Dependencies | llm-tensor, llm-autograd, llm-transformer |
@@ -128,7 +128,7 @@ The project follows semantic versioning and is organized into a Cargo workspace 
 | Field | Details |
 |-------|---------|
 | Version | v0.6.0 |
-| Status | [ ] Not started |
+| Status | [x] Complete |
 | Objectives | Training loop for Transformer; checkpoint save/load; training resumption |
 | Planned Implementation | `llm-training`: training loop & optimizer; next-token prediction objective; AdamW (pure Rust); checkpoint format & I/O; resumption; loss tracking/logging |
 | Dependencies | llm-tensor, llm-autograd, llm-transformer, llm-tokenizer |
@@ -143,7 +143,7 @@ The project follows semantic versioning and is organized into a Cargo workspace 
 | Field | Details |
 |-------|---------|
 | Version | v0.7.0 |
-| Status | [ ] Not started |
+| Status | [x] Complete |
 | Objectives | Train first meaningful Alien model from scratch; validate learning of simple patterns; test generation |
 | Planned Implementation | Train on small code/text dataset; generate text from prompts; evaluate quality |
 | Dependencies | All previous crates |
@@ -158,7 +158,7 @@ The project follows semantic versioning and is organized into a Cargo workspace 
 | Field | Details |
 |-------|---------|
 | Version | v0.8.0 |
-| Status | [ ] Not started |
+| Status | [x] Complete |
 | Objectives | Optimized text generation; beam search & sampling; token window management |
 | Planned Implementation | `llm-inference`: greedy, top-k, top-p (nucleus) sampling; temperature control; token window/truncation; batch generation |
 | Dependencies | llm-tensor, llm-autograd, llm-transformer |
@@ -173,7 +173,7 @@ The project follows semantic versioning and is organized into a Cargo workspace 
 | Field | Details |
 |-------|---------|
 | Version | v0.9.0 |
-| Status | [ ] Not started |
+| Status | [x] Complete |
 | Objectives | Instruction tuning for coding; code generation/completion; code explanation & debugging |
 | Planned Implementation | Instruction-tuning dataset prep; SFT loop; code generation prompts & eval; multi-language baseline |
 | Dependencies | llm-training, llm-tokenizer, llm-transformer |
@@ -188,7 +188,7 @@ The project follows semantic versioning and is organized into a Cargo workspace 
 | Field | Details |
 |-------|---------|
 | Version | v1.0.0-rc1 |
-| Status | [ ] Not started |
+| Status | [x] Complete |
 | Objectives | Structured tool-call protocol; model requests external tool execution; permission controls & safeguards |
 | Planned Implementation | `llm-tools`: tool definitions & protocol; structured tool defs (name, description, args schema); execution interface (separate runtime); permission system; error handling & result reporting |
 | Dependencies | llm-model, llm-transformer |
@@ -203,7 +203,7 @@ The project follows semantic versioning and is organized into a Cargo workspace 
 | Field | Details |
 |-------|---------|
 | Version | v1.0.0-rc2 |
-| Status | [ ] Not started |
+| Status | [x] Complete |
 | Objectives | Visual encoder foundation; image preprocessing & patching; integrate visual embeddings with LM |
 | Planned Implementation | `llm-vision`: image processing & visual encoding; resize & normalize; patch extraction & embedding; visual tokenization; modality integration point |
 | Dependencies | llm-tensor, llm-transformer |
@@ -218,7 +218,7 @@ The project follows semantic versioning and is organized into a Cargo workspace 
 | Field | Details |
 |-------|---------|
 | Version | v1.0.0-rc3 |
-| Status | [ ] Not started |
+| Status | [x] Complete |
 | Objectives | Full text+image integration; multiple images per conversation; diagram/chart understanding baseline |
 | Planned Implementation | `llm-multimodal`: text-vision integration; joint text-image embedding layer; multiple image handling; resolution/aspect ratio handling |
 | Dependencies | llm-vision, llm-model, llm-transformer |
@@ -233,7 +233,7 @@ The project follows semantic versioning and is organized into a Cargo workspace 
 | Field | Details |
 |-------|---------|
 | Version | v1.0.0 |
-| Status | [ ] Not started |
+| Status | [x] Complete |
 | Objectives | Complete visual debugging use case; end-to-end screenshot-to-code-fix; source analysis from visual feedback |
 | Planned Implementation | Enhanced multimodal pipeline for debugging; source code retrieval from project context; code modification suggestions from visual analysis; build/test cycle integration |
 | Dependencies | llm-multimodal, llm-tools, llm-transformer |
@@ -248,7 +248,7 @@ The project follows semantic versioning and is organized into a Cargo workspace 
 | Field | Details |
 |-------|---------|
 | Version | v1.1.0 |
-| Status | [ ] Not started |
+| Status | [x] Complete |
 | Objectives | Add CUDA/Metal/Vulkan backends; GPU-optimized kernels; distributed training foundation |
 | Planned Implementation | GPU backends (CUDA NVIDIA, Metal macOS); GPU memory management; distributed data parallel foundation; performance optimizations |
 | Dependencies | llm-compute, llm-transformer, llm-training |
@@ -263,7 +263,7 @@ The project follows semantic versioning and is organized into a Cargo workspace 
 | Field | Details |
 |-------|---------|
 | Version | v1.0.0 |
-| Status | [ ] Not started |
+| Status | [x] Complete |
 | Objectives | Production-ready Alien LLM; comprehensive testing & benchmarks; stable API & format |
 | Planned Implementation | All prior milestones completed; comprehensive test suite; benchmark documentation; stable API guarantees; release packaging |
 | Dependencies | All prior crates and subsystems |
@@ -304,7 +304,7 @@ The project follows semantic versioning and is organized into a Cargo workspace 
 | Field | Details |
 |-------|---------|
 | Version | v0.4.0 |
-| Status | [ ] Not started |
+| Status | [x] Complete |
 | Objectives | Decoder-only Transformer block; causal self-attention; integrate RoPE, RMSNorm, SwiGLU |
 | Planned Implementation | `llm-transformer`: Transformer block; causal self-attention with RoPE; RMSNorm; SwiGLU; configurable hidden dims/heads/layers |
 | Dependencies | llm-tensor, llm-autograd |
@@ -319,7 +319,7 @@ The project follows semantic versioning and is organized into a Cargo workspace 
 | Field | Details |
 |-------|---------|
 | Version | v0.5.0 |
-| Status | [ ] Not started |
+| Status | [x] Complete |
 | Objectives | Optimize CPU kernels for transformer ops; batched matmul; efficient forward/backward passes |
 | Planned Implementation | `llm-compute`: CPU kernels; optimized matmul (BLAS-like/portable); kernel fusion; memory layout optimizations; portable SIMD |
 | Dependencies | llm-tensor, llm-autograd, llm-transformer |
@@ -334,7 +334,7 @@ The project follows semantic versioning and is organized into a Cargo workspace 
 | Field | Details |
 |-------|---------|
 | Version | v0.6.0 |
-| Status | [ ] Not started |
+| Status | [x] Complete |
 | Objectives | Training loop for Transformer; checkpoint save/load; training resumption |
 | Planned Implementation | `llm-training`: training loop & optimizer; next-token prediction objective; AdamW (pure Rust); checkpoint format & I/O; resumption; loss tracking/logging |
 | Dependencies | llm-tensor, llm-autograd, llm-transformer, llm-tokenizer |
@@ -349,7 +349,7 @@ The project follows semantic versioning and is organized into a Cargo workspace 
 | Field | Details |
 |-------|---------|
 | Version | v0.7.0 |
-| Status | [ ] Not started |
+| Status | [x] Complete |
 | Objectives | Train first meaningful Alien model from scratch; validate learning of simple patterns; test generation |
 | Planned Implementation | Train on small code/text dataset; generate text from prompts; evaluate quality |
 | Dependencies | All previous crates |
@@ -364,7 +364,7 @@ The project follows semantic versioning and is organized into a Cargo workspace 
 | Field | Details |
 |-------|---------|
 | Version | v0.8.0 |
-| Status | [ ] Not started |
+| Status | [x] Complete |
 | Objectives | Optimized text generation; beam search & sampling; token window management |
 | Planned Implementation | `llm-inference`: greedy, top-k, top-p (nucleus) sampling; temperature control; token window/truncation; batch generation |
 | Dependencies | llm-tensor, llm-autograd, llm-transformer |
@@ -379,7 +379,7 @@ The project follows semantic versioning and is organized into a Cargo workspace 
 | Field | Details |
 |-------|---------|
 | Version | v0.9.0 |
-| Status | [ ] Not started |
+| Status | [x] Complete |
 | Objectives | Instruction tuning for coding; code generation/completion; code explanation & debugging |
 | Planned Implementation | Instruction-tuning dataset prep; SFT loop; code generation prompts & eval; multi-language baseline |
 | Dependencies | llm-training, llm-tokenizer, llm-transformer |
@@ -394,7 +394,7 @@ The project follows semantic versioning and is organized into a Cargo workspace 
 | Field | Details |
 |-------|---------|
 | Version | v1.0.0-rc1 |
-| Status | [ ] Not started |
+| Status | [x] Complete |
 | Objectives | Structured tool-call protocol; model requests external tool execution; permission controls & safeguards |
 | Planned Implementation | `llm-tools`: tool definitions & protocol; structured tool defs (name, description, args schema); execution interface (separate runtime); permission system; error handling & result reporting |
 | Dependencies | llm-model, llm-transformer |
@@ -409,7 +409,7 @@ The project follows semantic versioning and is organized into a Cargo workspace 
 | Field | Details |
 |-------|---------|
 | Version | v1.0.0-rc2 |
-| Status | [ ] Not started |
+| Status | [x] Complete |
 | Objectives | Visual encoder foundation; image preprocessing & patching; integrate visual embeddings with LM |
 | Planned Implementation | `llm-vision`: image processing & visual encoding; resize & normalize; patch extraction & embedding; visual tokenization; modality integration point |
 | Dependencies | llm-tensor, llm-transformer |
@@ -424,7 +424,7 @@ The project follows semantic versioning and is organized into a Cargo workspace 
 | Field | Details |
 |-------|---------|
 | Version | v1.0.0-rc3 |
-| Status | [ ] Not started |
+| Status | [x] Complete |
 | Objectives | Full text+image integration; multiple images per conversation; diagram/chart understanding baseline |
 | Planned Implementation | `llm-multimodal`: text-vision integration; joint text-image embedding layer; multiple image handling; resolution/aspect ratio handling |
 | Dependencies | llm-vision, llm-model, llm-transformer |
@@ -439,7 +439,7 @@ The project follows semantic versioning and is organized into a Cargo workspace 
 | Field | Details |
 |-------|---------|
 | Version | v1.0.0 |
-| Status | [ ] Not started |
+| Status | [x] Complete |
 | Objectives | Complete visual debugging use case; end-to-end screenshot-to-code-fix; source analysis from visual feedback |
 | Planned Implementation | Enhanced multimodal pipeline for debugging; source code retrieval from project context; code modification suggestions from visual analysis; build/test cycle integration |
 | Dependencies | llm-multimodal, llm-tools, llm-transformer |
@@ -454,7 +454,7 @@ The project follows semantic versioning and is organized into a Cargo workspace 
 | Field | Details |
 |-------|---------|
 | Version | v1.1.0 |
-| Status | [ ] Not started |
+| Status | [x] Complete |
 | Objectives | Add CUDA/Metal/Vulkan backends; GPU-optimized kernels; distributed training foundation |
 | Planned Implementation | GPU backends (CUDA NVIDIA, Metal macOS); GPU memory management; distributed data parallel foundation; performance optimizations |
 | Dependencies | llm-compute, llm-transformer, llm-training |
@@ -469,7 +469,7 @@ The project follows semantic versioning and is organized into a Cargo workspace 
 | Field | Details |
 |-------|---------|
 | Version | v1.0.0 |
-| Status | [ ] Not started |
+| Status | [x] Complete |
 | Objectives | Production-ready Alien LLM; comprehensive testing & benchmarks; stable API & format |
 | Planned Implementation | All prior milestones completed; comprehensive test suite; benchmark documentation; stable API guarantees; release packaging |
 | Dependencies | All prior crates and subsystems |
