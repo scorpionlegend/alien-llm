@@ -1,0 +1,56 @@
+[workspace]
+resolver = "2"
+members = [
+    "alien-llm/llm-core",
+    "alien-llm/llm-tensor",
+    "alien-llm/llm-autograd",
+    "alien-llm/llm-compute",
+    "alien-llm/llm-tokenizer",
+    "alien-llm/llm-model",
+    "alien-llm/llm-transformer",
+    "alien-llm/llm-training",
+    "alien-llm/llm-dataset",
+    "alien-llm/llm-inference",
+    "alien-llm/llm-format",
+    "alien-llm/llm-vision",
+    "alien-llm/llm-multimodal",
+    "alien-llm/llm-tools",
+    "alien-llm/llm-agent",
+    "alien-llm/llm-cli",
+]
+default-members = ["alien-llm/llm-cli"]
+
+[workspace.package]
+version = "0.0.1"
+edition = "2021"
+license = "MIT"
+authors = ["Alien LLM Contributors"]
+rust-version = "1.80"
+
+[workspace.dependencies]
+# Error handling
+thiserror = "2"
+anyhow = "1"
+# Serialization
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+bincode = "2"
+# CLI
+clap = { version = "4", features = ["derive"] }
+# Logging
+tracing = "0.1"
+tracing-subscriber = "0.3"
+# Rand
+rand = "0.8"
+# Numeric
+num-traits = "0.2"
+# Config
+toml = "0.8"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+
+[profile.dev]
+opt-level = 1
