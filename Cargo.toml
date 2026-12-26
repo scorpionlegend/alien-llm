@@ -29,7 +29,6 @@ rust-version = "1.80"
 
 [workspace.dependencies]
 # Error handling
-thiserror = "2"
 anyhow = "1"
 # Serialization
 serde = { version = "1", features = ["derive"] }
@@ -37,15 +36,10 @@ serde_json = "1"
 bincode = "2"
 # CLI
 clap = { version = "4", features = ["derive"] }
-# Logging
-tracing = "0.1"
-tracing-subscriber = "0.3"
 # Rand
 rand = "0.8"
 # Numeric
 num-traits = "0.2"
-# Config
-toml = "0.8"
 
 [profile.release]
 opt-level = 3
