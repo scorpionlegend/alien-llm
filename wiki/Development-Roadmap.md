@@ -83,7 +83,7 @@ The project follows semantic versioning and is organized into a Cargo workspace 
 | Field | Details |
 |-------|---------|
 | Version | v0.3.0 |
-| Status | [ ] Not started |
+| Status | [x] Complete |
 | Objectives | Train tokenizer from scratch in Rust; text encode/decode; integrate with model architecture |
 | Planned Implementation | `llm-tokenizer`: BPE tokenizer; training from corpus; text↔token conversion; special tokens (pad, unk, bos, eos); multiple encoding schemes |
 | Dependencies | None beyond standard Rust (pure Rust BPE) |
@@ -289,7 +289,7 @@ The project follows semantic versioning and is organized into a Cargo workspace 
 | Field | Details |
 |-------|---------|
 | Version | v0.3.0 |
-| Status | [ ] Not started |
+| Status | [x] Complete |
 | Objectives | Train tokenizer from scratch in Rust; text encode/decode; integrate with model architecture |
 | Planned Implementation | `llm-tokenizer`: BPE tokenizer; training from corpus; text↔token conversion; special tokens (pad, unk, bos, eos); multiple encoding schemes |
 | Dependencies | None beyond standard Rust (pure Rust BPE) |
