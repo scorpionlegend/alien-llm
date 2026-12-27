@@ -265,6 +265,31 @@ mod tests {
     }
 
     #[test]
+    fn tcp_transport_all_reduce_average() {
+        let addr = "127.0.0.1:34567";
+        let grad_len = 3;
+        let coordinator = thread::spawn(move || run_tcp_all_reduce_coordinator(addr, 2, grad_len).unwrap());
+        // give listener time
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        let mut h1 = thread::spawn(move || {
+            let mut t = TcpWorkerTransport::connect("127.0.0.1:34567").unwrap();
+            let mut b = GradientBucket { grads: vec![1.0,2.0,3.0] };
+            t.all_reduce_average(&mut b).unwrap();
+            b.grads
+        });
+        let mut h2 = thread::spawn(move || {
+            let mut t = TcpWorkerTransport::connect("127.0.0.1:34567").unwrap();
+            let mut b = GradientBucket { grads: vec![3.0,4.0,5.0] };
+            t.all_reduce_average(&mut b).unwrap();
+            b.grads
+        });
+        let g1 = h1.join().unwrap();
+        let g2 = h2.join().unwrap();
+        coordinator.join().unwrap();
+        assert_eq!(g1, vec![2.0,3.0,4.0]);
+        assert_eq!(g2, vec![2.0,3.0,4.0]);
+    }
+    #[test]
     fn distributed_all_reduce_average() {
         let mut b1 = GradientBucket { grads: vec![1.0, 2.0, 3.0] };
         let mut b2 = GradientBucket { grads: vec![3.0, 4.0, 5.0] };
@@ -274,5 +299,59 @@ mod tests {
         all_reduce_average(&mut buckets);
         assert_eq!(buckets[0].grads, vec![2.0, 3.0, 4.0]);
         assert_eq!(buckets[1].grads, vec![2.0, 3.0, 4.0]);
+    }
+}
+
+// --- Distributed training transport (N6) ---
+use std::io::{Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::thread;
+
+pub trait GradientTransport {
+    fn all_reduce_average(&mut self, bucket: &mut GradientBucket) -> Result<()>;
+}
+
+/// TCP coordinator performs synchronous all-reduce for N workers.
+pub fn run_tcp_all_reduce_coordinator(addr: &str, workers: usize, grad_len: usize) -> std::io::Result<()> {
+    let listener = TcpListener::bind(addr)?;
+    let mut streams: Vec<TcpStream> = Vec::new();
+    while streams.len() < workers {
+        let (s, _) = listener.accept()?;
+        streams.push(s);
+    }
+    // gather
+    let mut sum = vec![0.0f32; grad_len];
+    for s in &mut streams {
+        let mut buf = vec![0u8; grad_len * 4];
+        s.read_exact(&mut buf)?;
+        for i in 0..grad_len {
+            let mut bytes=[0u8;4]; bytes.copy_from_slice(&buf[i*4..i*4+4]);
+            sum[i] += f32::from_le_bytes(bytes);
+        }
+    }
+    for v in &mut sum { *v /= workers as f32; }
+    // broadcast
+    let mut out = vec![0u8; grad_len*4];
+    for i in 0..grad_len { out[i*4..i*4+4].copy_from_slice(&sum[i].to_le_bytes()); }
+    for s in &mut streams { s.write_all(&out)?; s.flush()?; }
+    Ok(())
+}
+
+pub struct TcpWorkerTransport {
+    stream: TcpStream,
+}
+impl TcpWorkerTransport {
+    pub fn connect(addr: &str) -> std::io::Result<Self> { Ok(Self { stream: TcpStream::connect(addr)? }) }
+}
+impl GradientTransport for TcpWorkerTransport {
+    fn all_reduce_average(&mut self, bucket: &mut GradientBucket) -> Result<()> {
+        let mut out = vec![0u8; bucket.grads.len()*4];
+        for (i,v) in bucket.grads.iter().enumerate() { out[i*4..i*4+4].copy_from_slice(&v.to_le_bytes()); }
+        self.stream.write_all(&out).map_err(|e| ComputeError::InvalidInput(e.to_string()))?;
+        self.stream.flush().map_err(|e| ComputeError::InvalidInput(e.to_string()))?;
+        let mut buf = vec![0u8; bucket.grads.len()*4];
+        self.stream.read_exact(&mut buf).map_err(|e| ComputeError::InvalidInput(e.to_string()))?;
+        for i in 0..bucket.grads.len() { let mut b=[0u8;4]; b.copy_from_slice(&buf[i*4..i*4+4]); bucket.grads[i]=f32::from_le_bytes(b); }
+        Ok(())
     }
 }
