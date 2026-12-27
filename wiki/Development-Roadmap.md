@@ -284,3 +284,19 @@ The project follows semantic versioning and is organized into a Cargo workspace 
 | [x] | Versioning | Semantic versioning per milestones above; milestones may be revised as development progresses. (Workspace versioned; current RC: v1.0.0-rc.1) |
 | [x] | Community | GitHub repo organized for community contributions. CONTRIBUTING.md guides new contributors. CODE_OF_CONDUCT.md governs interactions. SECURITY.md handles vulnerability reporting. |
 
+
+---
+
+## Next Steps (Post-RC / v1.0.0+)
+
+These items are planned follow-ups after 1.0.0-rc.1. They are not marked complete.
+
+| # | Status | Next Step | Target | Focus | Key Crate(s) | Notes |
+|---|--------|-----------|--------|-------|--------------|-------|
+| N1 | [ ] | End-to-end Transformer training (autograd) | v1.0.0 | Full trainable Transformer model | llm-transformer, llm-autograd, llm-training, llm-model | Replace reference LM path with real Transformer+autograd training; add grad clipping, LR schedules, eval loop. |
+| N2 | [ ] | Real dataset pipeline | v1.0.0 | Data loading/packing for training | llm-dataset, llm-tokenizer | File/stream loading, batching, shuffling, token packing/windows, artifact save/load. |
+| N3 | [ ] | Evaluation & regression harness | v1.0.0 | Quality measurement | llm-model, llm-inference, llm-tools | Perplexity/loss, code/instruction evals, tool-call format tests, generation stability regressions. |
+| N4 | [ ] | Performance benchmarks on target hardware | v1.0.0 | Measured baselines | llm-compute, llm-inference | Record CPU numbers on Windows/Linux/macOS per docs/BENCHMARKS.md; optimize matmul/attention/kv-cache. |
+| N5 | [ ] | Real GPU backends (feature-gated) | v1.1.0 | CUDA/Metal execution | llm-compute | Platform bindings/kernels behind features; keep pure-Rust default build; CPU parity tests. |
+| N6 | [ ] | Distributed training transport | v1.1.0 | Real multi-worker training | llm-training, llm-compute | Replace local all-reduce simulation with multi-process/node transport. |
+| N7 | [ ] | Productization & stable release | v1.0.0 | RC to stable | llm-cli, docs, all | Stabilize APIs, add CLI train/infer/tokenize/eval commands, tag RC, fix RC issues, cut v1.0.0. |
