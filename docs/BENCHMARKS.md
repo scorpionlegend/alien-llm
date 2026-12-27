@@ -42,6 +42,8 @@ cargo build --workspace --release
 | 2026-12-27 | Windows x86_64 (local dev machine) | `cargo run -p llm-bench --release` | inference top-k (64 tokens) | 0.219 ms, 292237.44 tokens/sec* |
 | 2026-12-27 | macOS (Apple M4 Mac mini, 16GB RAM) | `cargo run -p llm-bench --release` | matmul 128x128x128 | 1.079 ms/iter, 3.886 GFLOP/s (100 iters) |
 | 2026-12-27 | macOS (Apple M4 Mac mini, 16GB RAM) | `cargo run -p llm-bench --release` | inference top-k (64 tokens) | 0.048 ms, 1325298.71 tokens/sec* |
+| 2026-12-27 | Kubuntu Linux x86_64 (Intel Core i5-4308U, 8GB RAM) | `cargo run -p llm-bench --release` | matmul 128x128x128 | 1.996 ms/iter, 2.102 GFLOP/s (100 iters) |
+| 2026-12-27 | Kubuntu Linux x86_64 (Intel Core i5-4308U, 8GB RAM) | `cargo run -p llm-bench --release` | inference top-k (64 tokens) | 0.108 ms, 592900.02 tokens/sec* |
 
 ## Acceptance Status
 
