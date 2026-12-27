@@ -32,10 +32,6 @@ impl AlienModel {
     fn out_offset(&self) -> usize { self.vocab_size * self.dim }
     fn bias_offset(&self) -> usize { self.vocab_size * self.dim * 2 }
 
-    fn embed(&self, token: usize) -> &[f32] {
-        let start = self.embed_offset() + token * self.dim;
-        &self.params[start..start + self.dim]
-    }
 
     pub fn forward_logits(&self, token: usize) -> Vec<f32> {
         let tok = token.min(self.vocab_size.saturating_sub(1));

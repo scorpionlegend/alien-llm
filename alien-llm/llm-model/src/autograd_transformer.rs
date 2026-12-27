@@ -15,10 +15,6 @@ fn var_matrix(rows: usize, cols: usize, scale: f32) -> Var {
     Var::leaf(Tensor::new(vec![rows, cols], data))
 }
 
-fn zeros(rows: usize, cols: usize) -> Var {
-    Var::leaf(Tensor::new(vec![rows, cols], vec![0.0; rows * cols]))
-}
-
 #[derive(Clone)]
 pub struct TransformerBlock {
     pub wq: Var, pub wk: Var, pub wv: Var, pub wo: Var,
@@ -305,14 +301,14 @@ pub fn train_step_autograd(
     }
     opt.step(&mut flat_params, &flat_grads);
     // write back
-    let mut off = 0usize;
+    let mut _off = 0usize;
     for p in &params {
         let n = p.data.numel();
         // Var.data is not mutable through shared ref; but we own model as &AutogradTransformerLM (immutable).
         // We need mutable access. We'll handle by using interior mutability pattern not present.
         // Instead, return updated params.
         let _ = n;
-        off += n;
+        _off += n;
     }
     let _ = shapes;
     loss
@@ -340,7 +336,7 @@ pub struct TrainableTransformer {
 impl TrainableTransformer {
     pub fn new(vocab_size: usize, d_model: usize) -> Self {
         let d_ff = d_model * 4;
-        let mut s = |n: usize, scale: f32| -> Vec<f32> {
+        let s = |n: usize, scale: f32| -> Vec<f32> {
             (0..n).map(|i| (((i*13)%17) as f32 - 8.0)/8.0*scale).collect()
         };
         let sc = 1.0/(d_model as f32).sqrt();
@@ -416,7 +412,7 @@ impl TrainableTransformer {
         Self::linear_bwd(&mut dx3, &mut dwout, dlogits, &cache.x3, &self.wout, seq, d, vocab);
         // x3 = x2 + h2
         let mut dx2 = dx3.clone();
-        let mut dh2 = dx3.clone();
+        let dh2 = dx3.clone();
         // h2 = h1a @ w2
         let mut dh1a = vec![0.0f32; seq*dff];
         Self::linear_bwd(&mut dh1a, &mut dw2, &dh2, &cache.h1a, &self.w2, seq, dff, d);
@@ -430,7 +426,7 @@ impl TrainableTransformer {
         for i in 0..dx2.len(){ dx2[i] += dx2n[i]; }
         // x2 = x + attn_out
         let mut dx = dx2.clone();
-        let mut dattn_out = dx2;
+        let dattn_out = dx2;
         // attn_out = ctx @ wo
         let mut dctx = vec![0.0f32; seq*d];
         Self::linear_bwd(&mut dctx, &mut dwo, &dattn_out, &cache.ctx, &self.wo, seq, d, d);
