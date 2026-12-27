@@ -240,7 +240,7 @@ pub fn train_step_autograd(
         // But ctx_var was a leaf in this forward; we didn't backprop from it.
         // So do manual: dL/dctx = (dL/dx_res approx) ... this is messy.
         // To keep it correct and simple, compute dL/dctx from Wo using its grad and x.
-        // Fallback: use gradient from Wo: dctx ≈ (grad_wo?) not right.
+        // Fallback: use gradient from Wo: dctx Ã¢â€°Ë† (grad_wo?) not right.
         // Simpler: recompute using one-step manual chain from dlogits through out projection.
         let _ = (b, ag);
     }
@@ -461,15 +461,30 @@ impl TrainableTransformer {
         Ok((opt, step, loss))
     }
 
-    pub fn train_step(&mut self, tokens: &[usize], target: usize, opt: &mut AdamW, clip_norm: f32) -> f32 {
+    pub fn train_step(&mut self, tokens: &[usize], targets: &[usize], opt: &mut AdamW, clip_norm: f32) -> f32 {
+        assert_eq!(tokens.len(), targets.len());
         let (logits, cache) = self.forward(tokens);
         let seq = tokens.len(); let vocab=self.vocab_size;
-        let start = (seq-1)*vocab;
-        let row = logits[start..start+vocab].to_vec();
-        let probs = softmax(&row);
-        let loss = cross_entropy(&probs, target.min(vocab-1));
         let mut dlogits = vec![0.0f32; logits.len()];
-        for i in 0..vocab { dlogits[start+i] = probs[i] - if i==target.min(vocab-1){1.0}else{0.0}; }
+        let mut total_loss = 0.0f32;
+        let mut n = 0usize;
+        for t in 0..seq {
+            let tgt = targets[t];
+            if tgt == usize::MAX { continue; }
+            let start = t * vocab;
+            let row = logits[start..start+vocab].to_vec();
+            let probs = softmax(&row);
+            total_loss += cross_entropy(&probs, tgt.min(vocab-1));
+            n += 1;
+            for i in 0..vocab {
+                dlogits[start+i] = probs[i] - if i == tgt.min(vocab-1) { 1.0 } else { 0.0 };
+            }
+        }
+        if n > 0 {
+            let scale = 1.0 / (n as f32);
+            for v in dlogits.iter_mut() { *v *= scale; }
+            total_loss /= n as f32;
+        }
         let mut grads = self.backward(&cache, &dlogits);
         // clip
         let norm = (grads.iter().map(|x|x*x).sum::<f32>()).sqrt();
@@ -477,7 +492,7 @@ impl TrainableTransformer {
         let mut params = self.get_params();
         opt.step(&mut params, &grads);
         self.set_params(&params);
-        loss
+        total_loss
     }
 
     pub fn generate(&self, prompt: &[usize], max_new: usize) -> Vec<usize> {
@@ -517,6 +532,34 @@ impl IntoTensor for Vec<f32> { fn into_tensor(self, rows: usize, cols: usize) ->
 
 pub fn train_transformer_lm(
     model: &mut TrainableTransformer,
+    tokens: &[usize],
+    seq_len: usize,
+    steps: usize,
+    lr: f32,
+    clip_norm: f32,
+) -> TrainingLog {
+    let mut opt = AdamW::new(model.param_count(), lr, 0.9, 0.999, 1e-8, 0.01);
+    let mut log = TrainingLog::new();
+    let ctx = seq_len.max(2);
+    if tokens.len() < ctx + 1 { return log; }
+    for step in 0..steps {
+        let lr_t = linear_lr_schedule(lr, step, 100, 0.9);
+        opt.set_lr(lr_t);
+        // sample a deterministic sliding window
+        let max_start = tokens.len() - (ctx + 1);
+        let start = (step * 13) % (max_start + 1);
+        let window = &tokens[start..start + ctx + 1];
+        let inp = &window[..ctx];
+        let tgt = &window[1..ctx + 1];
+        let loss = model.train_step(inp, tgt, &mut opt, clip_norm);
+        log.push(loss);
+    }
+    log
+}
+
+/// Backward-compatible pair trainer (legacy small-context path)
+pub fn train_transformer_lm_pairs(
+    model: &mut TrainableTransformer,
     dataset: &[(usize, usize)],
     steps: usize,
     lr: f32,
@@ -528,8 +571,7 @@ pub fn train_transformer_lm(
         let lr_t = linear_lr_schedule(lr, step, 100, 0.9);
         opt.set_lr(lr_t);
         let (inp, tgt) = dataset[step % dataset.len()];
-        // use a small context window of 1 token for this minimal model
-        let loss = model.train_step(&[inp], tgt, &mut opt, clip_norm);
+        let loss = model.train_step(&[inp], &[tgt], &mut opt, clip_norm);
         log.push(loss);
     }
     log

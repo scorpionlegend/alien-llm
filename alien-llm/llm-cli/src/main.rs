@@ -15,7 +15,7 @@ fn usage() {
     eprintln!("  alien-llm train <text-file> [steps] [merges] [--save ckpt] [--d-model N] [--lr F]");
     eprintln!("  alien-llm infer <text-file> <prompt> [max_new_tokens] [--load ckpt] [--d-model N] [--temp F] [--top-k N]");
     eprintln!("  alien-llm eval <text-file> [merges] [--load ckpt] [--d-model N]");
-    eprintln!("  alien-llm train-transformer <text-file> [steps] [merges] [--save ckpt] [--d-model N]");
+    eprintln!("  alien-llm train-transformer <text-file> [steps] [merges] [--save ckpt] [--d-model N] [--seq-len N]");
     eprintln!("  alien-llm infer-transformer <text-file> <prompt> [max_new_tokens] [--load ckpt] [--d-model N]");
     eprintln!("  alien-llm eval-transformer <text-file> [merges] [--load ckpt] [--d-model N]");
     eprintln!("  alien-llm chat <text-file> [--load ckpt] [--d-model N] [--temp F] [--top-k N] [--max-new N]");
@@ -43,7 +43,7 @@ fn get_flag_f32(args: &[String], name: &str, default: f32) -> f32 {
 
 fn positional(args: &[String]) -> Vec<String> {
     // skip program and command, skip flag pairs
-    let flags = ["--save","--load","--d-model","--lr","--top-k","--temp","--steps","--merges","--max-new"];
+    let flags = ["--save","--load","--d-model","--lr","--top-k","--temp","--steps","--merges","--max-new","--seq-len"];
     let mut out = Vec::new();
     let mut i = 2; // after cmd
     while i < args.len() {
@@ -236,9 +236,11 @@ fn main() {
             let (tok, pairs, vocab) = build_tokenizer_and_pairs(&text, merges);
             let d_model = get_flag_usize(&args, "--d-model", 32);
             let mut model = TrainableTransformer::new(vocab, d_model);
-            let log = train_transformer_lm(&mut model, &pairs, steps, 0.01, 1.0);
+            let ids: Vec<usize> = tok.encode(&text).iter().map(|&x| x as usize).collect();
+            let seq_len = get_flag_usize(&args, "--seq-len", 64);
+            let log = train_transformer_lm(&mut model, &ids, seq_len, steps, 0.01, 1.0);
             let loss_last = log.losses.last().copied().unwrap_or(0.0);
-            println!("trained_transformer: steps={} vocab={} pairs={}", steps, vocab, pairs.len());
+            println!("trained_transformer: steps={} vocab={} tokens={} seq_len={}", steps, vocab, ids.len(), seq_len);
             println!("loss_first={:.6}", log.losses.first().copied().unwrap_or(0.0));
             println!("loss_last={:.6}", loss_last);
             if let Some(p) = save_path {
@@ -270,7 +272,8 @@ fn main() {
                 let (_opt, step, loss) = model.load_checkpoint(Path::new(&p)).expect("failed to load checkpoint");
                 println!("loaded_checkpoint={} step={} loss={:.6}", p, step, loss);
             } else {
-                let _ = train_transformer_lm(&mut model, &pairs, 80, 0.01, 1.0);
+                let seq_len = get_flag_usize(&args, "--seq-len", 64);
+                let _ = train_transformer_lm(&mut model, &ids, seq_len, 80, 0.01, 1.0);
             }
             let temp = get_flag_f32(&args, "--temp", 1.0);
             let top_k = get_flag_usize(&args, "--top-k", 0);
@@ -301,7 +304,8 @@ fn main() {
                 let (_opt, step, loss) = model.load_checkpoint(Path::new(&p)).expect("failed to load checkpoint");
                 println!("loaded_checkpoint={} step={} loss={:.6}", p, step, loss);
             } else {
-                let _ = train_transformer_lm(&mut model, &pairs, 60, 0.01, 1.0);
+                let seq_len = get_flag_usize(&args, "--seq-len", 64);
+                let _ = train_transformer_lm(&mut model, &ids, seq_len, 60, 0.01, 1.0);
             }
             // simple eval: average loss on subset
             let mut total = 0.0f32; let mut n = 0usize; let mut correct = 0usize;
@@ -309,7 +313,7 @@ fn main() {
             for &(inp,tgt) in pairs.iter().take(200) {
                 // compute loss without updating by using a copy-like approach: run forward manually via train_step on clone? no clone.
                 // approximate: use forward logits through generate path not available; skip update by setting lr 0
-                let loss = model.train_step(&[inp], tgt, &mut opt, 1.0); // lr 0 means no update
+                let loss = model.train_step(&[inp], &[tgt], &mut opt, 1.0); // lr 0 means no update
                 // accuracy: predict
                 let (logits, _) = model.forward(&[inp]);
                 let vocab_s = model.vocab_size;
@@ -385,7 +389,8 @@ fn main() {
                 let (_opt, step, loss) = model.load_checkpoint(Path::new(&p)).expect("failed to load checkpoint");
                 println!("loaded_checkpoint={} step={} loss={:.6}", p, step, loss);
             } else {
-                let _ = train_transformer_lm(&mut model, &pairs, 80, 0.01, 1.0);
+                let seq_len = get_flag_usize(&args, "--seq-len", 64);
+                let _ = train_transformer_lm(&mut model, &ids, seq_len, 80, 0.01, 1.0);
             }
             println!("Chat mode (transformer). Type /exit to quit");
             use std::io::{self, Write};
