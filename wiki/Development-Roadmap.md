@@ -73,7 +73,7 @@ The project follows semantic versioning and is organized into a Cargo workspace 
 | Planned Implementation | `llm-autograd`: tape-based autograd; forward pass recording; backward pass via chain rule; gradient accumulation/zeroing; scalar & tensor gradients |
 | Dependencies | llm-tensor |
 | Acceptance Criteria | Correct analytical derivatives; gradients for composite ops; gradient descent reduces simple loss; supports matmul/add/element-wise |
-| Required Tests | Gradients of xÂ², xÂ³, sin(x), matmul, addition; accumulation across ops; scalar loss for simple NN layer; numerical gradient checking (finite differences) |
+| Required Tests | Gradients of xA², xA3, sin(x), matmul, addition; accumulation across ops; scalar loss for simple NN layer; numerical gradient checking (finite differences) |
 | Documentation | `docs/AUTOGRAF_ENGINE.md`; tape data structure & chain rule explanation |
 
 ---
@@ -85,7 +85,7 @@ The project follows semantic versioning and is organized into a Cargo workspace 
 | Version | v0.3.0 |
 | Status | [x] Complete |
 | Objectives | Train tokenizer from scratch in Rust; text encode/decode; integrate with model architecture |
-| Planned Implementation | `llm-tokenizer`: BPE tokenizer; training from corpus; textâ†”token conversion; special tokens (pad, unk, bos, eos); multiple encoding schemes |
+| Planned Implementation | `llm-tokenizer`: BPE tokenizer; training from corpus; textâ+"token conversion; special tokens (pad, unk, bos, eos); multiple encoding schemes |
 | Dependencies | None beyond standard Rust (pure Rust BPE) |
 | Acceptance Criteria | Trainable on sample corpus; lossless encode/decode; special tokens work; configurable vocab size |
 | Required Tests | Train on sample text & verify vocab; encode/decode round-trip; special token handling; vocab cutoff behavior |
@@ -133,7 +133,7 @@ The project follows semantic versioning and is organized into a Cargo workspace 
 | Planned Implementation | `llm-training`: training loop & optimizer; next-token prediction objective; AdamW (pure Rust); checkpoint format & I/O; resumption; loss tracking/logging |
 | Dependencies | llm-tensor, llm-autograd, llm-transformer, llm-tokenizer |
 | Acceptance Criteria | Train on small dataset; checkpoints round-trip; resume from checkpoint; loss decreases; AdamW converges on simple task |
-| Required Tests | Train on tiny dataset (1kâ€“10k tokens), verify loss decrease; checkpoint round-trip; resume; AdamW on linear layer; LR schedule |
+| Required Tests | Train on tiny dataset (1kâ?"10k tokens), verify loss decrease; checkpoint round-trip; resume; AdamW on linear layer; LR schedule |
 | Documentation | `docs/TRAINING.md`; checkpoint format spec; hyperparameter recommendations |
 
 ---
@@ -222,7 +222,7 @@ The project follows semantic versioning and is organized into a Cargo workspace 
 | Objectives | Full text+image integration; multiple images per conversation; diagram/chart understanding baseline |
 | Planned Implementation | `llm-multimodal`: text-vision integration; joint text-image embedding layer; multiple image handling; resolution/aspect ratio handling |
 | Dependencies | llm-vision, llm-model, llm-transformer |
-| Acceptance Criteria | Text+image prompts â†’ coherent responses; multiple images in one context; basic diagram/chart understanding; reasonable image token count |
+| Acceptance Criteria | Text+image prompts â+' coherent responses; multiple images in one context; basic diagram/chart understanding; reasonable image token count |
 | Required Tests | Text+image generation from prompts; multiple image handling; visual reasoning tasks; resolution variations |
 | Documentation | `docs/MULTIMODAL.md`; integration design & data flow; image token usage notes |
 
@@ -267,7 +267,7 @@ The project follows semantic versioning and is organized into a Cargo workspace 
 | Objectives | Production-ready Alien LLM; comprehensive testing & benchmarks; stable API & format |
 | Planned Implementation | All prior milestones completed; comprehensive test suite; benchmark documentation; stable API guarantees; release packaging |
 | Dependencies | All prior crates and subsystems |
-| Acceptance Criteria | Milestones 1â€“14 complete; full test suite passes; benchmarks documented for target hardware; stable semver API; release candidate with no critical blockers |
+| Acceptance Criteria | Milestones 1â?"14 complete; full test suite passes; benchmarks documented for target hardware; stable semver API; release candidate with no critical blockers |
 | Required Tests | Full test suite; cross-platform (Windows, Linux, macOS); documented performance benchmarks; regression suite |
 | Documentation | All `docs/` complete & current; wiki all pages complete; CHANGELOG v1.0.0 entry; release notes |
 
@@ -291,7 +291,7 @@ The project follows semantic versioning and is organized into a Cargo workspace 
 | Version | v0.3.0 |
 | Status | [x] Complete |
 | Objectives | Train tokenizer from scratch in Rust; text encode/decode; integrate with model architecture |
-| Planned Implementation | `llm-tokenizer`: BPE tokenizer; training from corpus; textâ†”token conversion; special tokens (pad, unk, bos, eos); multiple encoding schemes |
+| Planned Implementation | `llm-tokenizer`: BPE tokenizer; training from corpus; textâ+"token conversion; special tokens (pad, unk, bos, eos); multiple encoding schemes |
 | Dependencies | None beyond standard Rust (pure Rust BPE) |
 | Acceptance Criteria | Trainable on sample corpus; lossless encode/decode; special tokens work; configurable vocab size |
 | Required Tests | Train on sample text & verify vocab; encode/decode round-trip; special token handling; vocab cutoff behavior |
@@ -339,7 +339,7 @@ The project follows semantic versioning and is organized into a Cargo workspace 
 | Planned Implementation | `llm-training`: training loop & optimizer; next-token prediction objective; AdamW (pure Rust); checkpoint format & I/O; resumption; loss tracking/logging |
 | Dependencies | llm-tensor, llm-autograd, llm-transformer, llm-tokenizer |
 | Acceptance Criteria | Train on small dataset; checkpoints round-trip; resume from checkpoint; loss decreases; AdamW converges on simple task |
-| Required Tests | Train on tiny dataset (1kâ€“10k tokens), verify loss decrease; checkpoint round-trip; resume; AdamW on linear layer; LR schedule |
+| Required Tests | Train on tiny dataset (1kâ?"10k tokens), verify loss decrease; checkpoint round-trip; resume; AdamW on linear layer; LR schedule |
 | Documentation | `docs/TRAINING.md`; checkpoint format spec; hyperparameter recommendations |
 
 ---
@@ -428,7 +428,7 @@ The project follows semantic versioning and is organized into a Cargo workspace 
 | Objectives | Full text+image integration; multiple images per conversation; diagram/chart understanding baseline |
 | Planned Implementation | `llm-multimodal`: text-vision integration; joint text-image embedding layer; multiple image handling; resolution/aspect ratio handling |
 | Dependencies | llm-vision, llm-model, llm-transformer |
-| Acceptance Criteria | Text+image prompts â†’ coherent responses; multiple images in one context; basic diagram/chart understanding; reasonable image token count |
+| Acceptance Criteria | Text+image prompts â+' coherent responses; multiple images in one context; basic diagram/chart understanding; reasonable image token count |
 | Required Tests | Text+image generation from prompts; multiple image handling; visual reasoning tasks; resolution variations |
 | Documentation | `docs/MULTIMODAL.md`; integration design & data flow; image token usage notes |
 
@@ -473,7 +473,7 @@ The project follows semantic versioning and is organized into a Cargo workspace 
 | Objectives | Production-ready Alien LLM; comprehensive testing & benchmarks; stable API & format |
 | Planned Implementation | All prior milestones completed; comprehensive test suite; benchmark documentation; stable API guarantees; release packaging |
 | Dependencies | All prior crates and subsystems |
-| Acceptance Criteria | Milestones 1â€“14 complete; full test suite passes; benchmarks documented for target hardware; stable semver API; release candidate with no critical blockers |
+| Acceptance Criteria | Milestones 1â?"14 complete; full test suite passes; benchmarks documented for target hardware; stable semver API; release candidate with no critical blockers |
 | Required Tests | Full test suite; cross-platform (Windows, Linux, macOS); documented performance benchmarks; regression suite |
 | Documentation | All `docs/` complete & current; wiki all pages complete; CHANGELOG v1.0.0 entry; release notes |
 
