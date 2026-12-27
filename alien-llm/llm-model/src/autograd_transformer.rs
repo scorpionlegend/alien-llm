@@ -4,7 +4,7 @@
 
 use llm_autograd::Var;
 use llm_tensor::Tensor;
-use llm_training::{AdamW, TrainingLog, linear_lr_schedule, softmax, cross_entropy};
+use llm_training::{AdamW, TrainingLog, linear_lr_schedule, softmax, cross_entropy, Checkpoint};
 
 fn var_matrix(rows: usize, cols: usize, scale: f32) -> Var {
     let mut data = Vec::with_capacity(rows * cols);
@@ -451,6 +451,18 @@ impl TrainableTransformer {
         g.extend_from_slice(&dwv); g.extend_from_slice(&dwo); g.extend_from_slice(&dw1);
         g.extend_from_slice(&dw2); g.extend_from_slice(&dwout);
         g
+    }
+
+    pub fn save_checkpoint(&self, path: &std::path::Path, step: usize, loss: f32, opt: &AdamW) -> std::io::Result<()> {
+        let ck = Checkpoint::from_state(step, loss, opt, &self.get_params());
+        ck.save(path)
+    }
+    pub fn load_checkpoint(&mut self, path: &std::path::Path) -> std::io::Result<(AdamW, usize, f32)> {
+        let ck = Checkpoint::load(path)?;
+        let step = ck.step; let loss = ck.loss;
+        let (opt, params) = ck.into_optimizer_and_params();
+        self.set_params(&params);
+        Ok((opt, step, loss))
     }
 
     pub fn train_step(&mut self, tokens: &[usize], target: usize, opt: &mut AdamW, clip_norm: f32) -> f32 {

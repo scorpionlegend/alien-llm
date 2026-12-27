@@ -11,6 +11,7 @@ name = "alien-llm"
 path = "src/main.rs"
 
 [dependencies]
+llm-training = { path = "../llm-training" }
 llm-tokenizer = { path = "../llm-tokenizer" }
 llm-model = { path = "../llm-model" }
 llm-inference = { path = "../llm-inference" }
