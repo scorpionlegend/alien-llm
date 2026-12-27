@@ -18,6 +18,7 @@ members = [
     "alien-llm/llm-agent",
     "alien-llm/llm-cli",
     "alien-llm/llm-eval",
+    "alien-llm/llm-bench",
 ]
 default-members = ["alien-llm/llm-cli"]
 

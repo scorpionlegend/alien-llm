@@ -38,9 +38,13 @@ cargo build --workspace --release
 
 | Date | Hardware | Command | Metric | Result |
 |------|----------|---------|--------|--------|
-| YYYY-MM-DD | CPU/GPU/RAM | `cargo test -p llm-compute --release` | matmul throughput | TBD |
+| 2026-12-27 | Windows x86_64 (local dev machine) | `cargo run -p llm-bench --release` | matmul 128x128x128 | 3.617 ms/iter, 1.160 GFLOP/s (100 iters) |
+| 2026-12-27 | Windows x86_64 (local dev machine) | `cargo run -p llm-bench --release` | inference top-k (64 tokens) | 0.219 ms, 292237.44 tokens/sec* |
 
 ## Acceptance Status
 
 - Full workspace test suite: passing (see CI/local run).
 - Benchmarks: methodology and baseline documented; hardware-specific numbers should be recorded per deployment target.
+
+*Inference number is a micro-benchmark on a tiny reference model (no KV cache, small vocab/dim) and should not be interpreted as large-model throughput. Linux/macOS numbers should be recorded on target hardware using the same command.
+
