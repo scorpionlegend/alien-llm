@@ -263,7 +263,7 @@ The project follows semantic versioning and is organized into a Cargo workspace 
 | Field | Details |
 |-------|---------|
 | Version | v1.0.0 |
-| Status | [ ] Not started |
+| Status | [x] Complete (v1.0.0-rc.1) |
 | Objectives | Production-ready Alien LLM; comprehensive testing & benchmarks; stable API & format |
 | Planned Implementation | All prior milestones completed; comprehensive test suite; benchmark documentation; stable API guarantees; release packaging |
 | Dependencies | All prior crates and subsystems |
