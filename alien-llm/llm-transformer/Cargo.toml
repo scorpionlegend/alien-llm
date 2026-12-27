@@ -8,4 +8,3 @@ rust-version.workspace = true
 
 [dependencies]
 llm-tensor = { path = "../llm-tensor" }
-llm-autograd = { path = "../llm-autograd" }
