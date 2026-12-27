@@ -18,6 +18,8 @@ fn usage() {
     eprintln!("  alien-llm train-transformer <text-file> [steps] [merges] [--save ckpt] [--d-model N]");
     eprintln!("  alien-llm infer-transformer <text-file> <prompt> [max_new_tokens] [--load ckpt] [--d-model N]");
     eprintln!("  alien-llm eval-transformer <text-file> [merges] [--load ckpt] [--d-model N]");
+    eprintln!("  alien-llm chat <text-file> [--load ckpt] [--d-model N] [--temp F] [--top-k N] [--max-new N]");
+    eprintln!("  alien-llm chat-transformer <text-file> [--load ckpt] [--d-model N] [--temp F] [--top-k N] [--max-new N]");
     eprintln!("  alien-llm version");
 }
 
@@ -41,7 +43,7 @@ fn get_flag_f32(args: &[String], name: &str, default: f32) -> f32 {
 
 fn positional(args: &[String]) -> Vec<String> {
     // skip program and command, skip flag pairs
-    let flags = ["--save","--load","--d-model","--lr","--top-k","--temp","--steps","--merges"];
+    let flags = ["--save","--load","--d-model","--lr","--top-k","--temp","--steps","--merges","--max-new"];
     let mut out = Vec::new();
     let mut i = 2; // after cmd
     while i < args.len() {
@@ -273,6 +275,86 @@ fn main() {
             println!("avg_loss={:.6}", avg_loss);
             println!("perplexity={:.6}", avg_loss.exp());
             println!("accuracy={:.4}", if n>0 { correct as f32 / n as f32 } else {0.0});
+        }
+        "chat" => {
+            let pos = positional(&args);
+            let path = pos.get(0).cloned().unwrap_or_else(|| { usage(); std::process::exit(2); });
+            let load_path = get_flag(&args, "--load");
+            let d_model = get_flag_usize(&args, "--d-model", 16);
+            let temp = get_flag_f32(&args, "--temp", 0.8);
+            let top_k = get_flag_usize(&args, "--top-k", 40);
+            let max_new = get_flag_usize(&args, "--max-new", 64);
+            let text = load_text(&path);
+            let tok = load_or_train_tokenizer(load_path.as_deref(), &text, 20);
+            let ids: Vec<usize> = tok.encode(&text).iter().map(|&x| x as usize).collect();
+            let pairs = make_next_token_pairs(&ids);
+            let vocab = tok.vocab_size().max(8);
+            let mut model = AlienModel::new(vocab, d_model);
+            if let Some(p) = load_path.clone() {
+                let (_opt, step, loss) = model.load_checkpoint(Path::new(&p)).expect("failed to load checkpoint");
+                println!("loaded_checkpoint={} step={} loss={:.6}", p, step, loss);
+            } else {
+                let _ = train_model(&mut model, &pairs, 80, 16, 0.05);
+            }
+            println!("Chat mode (type /exit to quit)");
+            use std::io::{self, Write};
+            loop {
+                print!("> ");
+                io::stdout().flush().ok();
+                let mut line = String::new();
+                if io::stdin().read_line(&mut line).is_err() { break; }
+                let prompt = line.trim_end().to_string();
+                if prompt.is_empty() { continue; }
+                if prompt == "/exit" || prompt == "/quit" { break; }
+                let prompt_ids: Vec<usize> = tok.encode(&prompt).iter().map(|&x| x as usize).collect();
+                let strategy = if top_k > 0 { SamplingStrategy::TopK { k: top_k } } else { SamplingStrategy::Greedy };
+                let cfg = GenerationConfig { max_new_tokens: max_new, temperature: temp, strategy, window_size: 64, seed: 42 };
+                let out_ids = infer_generate(&prompt_ids, &cfg, |ctx| model.forward_logits(*ctx.last().unwrap_or(&0)));
+                let out: String = tok.decode(&out_ids.iter().map(|&x| x as u32).collect::<Vec<_>>());
+                println!("{}", out);
+            }
+        }
+        "chat-transformer" => {
+            let pos = positional(&args);
+            let path = pos.get(0).cloned().unwrap_or_else(|| { usage(); std::process::exit(2); });
+            let load_path = get_flag(&args, "--load");
+            let d_model = get_flag_usize(&args, "--d-model", 32);
+            let temp = get_flag_f32(&args, "--temp", 0.8);
+            let top_k = get_flag_usize(&args, "--top-k", 40);
+            let max_new = get_flag_usize(&args, "--max-new", 64);
+            let text = load_text(&path);
+            let tok = load_or_train_tokenizer(load_path.as_deref(), &text, 20);
+            let ids: Vec<usize> = tok.encode(&text).iter().map(|&x| x as usize).collect();
+            let pairs = make_next_token_pairs(&ids);
+            let vocab = tok.vocab_size().max(8);
+            let mut model = TrainableTransformer::new(vocab, d_model);
+            if let Some(p) = load_path.clone() {
+                let (_opt, step, loss) = model.load_checkpoint(Path::new(&p)).expect("failed to load checkpoint");
+                println!("loaded_checkpoint={} step={} loss={:.6}", p, step, loss);
+            } else {
+                let _ = train_transformer_lm(&mut model, &pairs, 80, 0.01, 1.0);
+            }
+            println!("Chat mode (transformer). Type /exit to quit");
+            use std::io::{self, Write};
+            loop {
+                print!("> ");
+                io::stdout().flush().ok();
+                let mut line = String::new();
+                if io::stdin().read_line(&mut line).is_err() { break; }
+                let prompt = line.trim_end().to_string();
+                if prompt.is_empty() { continue; }
+                if prompt == "/exit" || prompt == "/quit" { break; }
+                let prompt_ids: Vec<usize> = tok.encode(&prompt).iter().map(|&x| x as usize).collect();
+                let strategy = if top_k > 0 { SamplingStrategy::TopK { k: top_k } } else { SamplingStrategy::Greedy };
+                let cfg = GenerationConfig { max_new_tokens: max_new, temperature: temp, strategy, window_size: 64, seed: 42 };
+                let out_ids = infer_generate(&prompt_ids, &cfg, |ctx| {
+                    let (logits, _) = model.forward(ctx);
+                    let vs = model.vocab_size;
+                    logits[(logits.len()-vs)..].to_vec()
+                });
+                let out: String = tok.decode(&out_ids.iter().map(|&x| x as u32).collect::<Vec<_>>());
+                println!("{}", out);
+            }
         }
         "help" | "--help" | "-h" => usage(),
         _ => { usage(); std::process::exit(2); }
