@@ -58,7 +58,12 @@ fn positional(args: &[String]) -> Vec<String> {
 }
 
 fn load_text(path: &str) -> String {
-    let ds = Dataset::load_text_file(Path::new(path)).expect("failed to load dataset");
+    let p = Path::new(path);
+    let ds = if p.is_dir() {
+        Dataset::load_from_dir(p, &["txt", "md", "rs", "py", "js", "ts", "toml", "json"]).expect("failed to load dataset directory")
+    } else {
+        Dataset::load_text_file(p).expect("failed to load dataset")
+    };
     ds.samples.iter().map(|s| s.text.as_str()).collect::<Vec<_>>().join("\n")
 }
 
