@@ -2,21 +2,22 @@ use std::env;
 use std::path::Path;
 use llm_dataset::Dataset;
 use llm_tokenizer::Tokenizer;
-use llm_model::{AlienModel, make_next_token_pairs, train_model, generate_text};
+use llm_model::{AlienModel, make_next_token_pairs, train_model};
 use llm_model::autograd_transformer::{TrainableTransformer, train_transformer_lm};
 use llm_eval::evaluate_next_token;
 use llm_training::AdamW;
+use llm_inference::{generate as infer_generate, GenerationConfig, SamplingStrategy};
 
 fn usage() {
     eprintln!("Alien LLM v{}", env!("CARGO_PKG_VERSION"));
     eprintln!("Usage:");
     eprintln!("  alien-llm tokenize <text>");
-    eprintln!("  alien-llm train <text-file> [steps] [merges] [--save checkpoint.ckpt]");
-    eprintln!("  alien-llm infer <text-file> <prompt> [max_new_tokens] [--load checkpoint.ckpt]");
-    eprintln!("  alien-llm eval <text-file> [merges] [--load checkpoint.ckpt]");
-    eprintln!("  alien-llm train-transformer <text-file> [steps] [merges] [--save checkpoint.ckpt]");
-    eprintln!("  alien-llm infer-transformer <text-file> <prompt> [max_new_tokens] [--load checkpoint.ckpt]");
-    eprintln!("  alien-llm eval-transformer <text-file> [merges] [--load checkpoint.ckpt]");
+    eprintln!("  alien-llm train <text-file> [steps] [merges] [--save ckpt] [--d-model N] [--lr F]");
+    eprintln!("  alien-llm infer <text-file> <prompt> [max_new_tokens] [--load ckpt] [--d-model N] [--temp F] [--top-k N]");
+    eprintln!("  alien-llm eval <text-file> [merges] [--load ckpt] [--d-model N]");
+    eprintln!("  alien-llm train-transformer <text-file> [steps] [merges] [--save ckpt] [--d-model N]");
+    eprintln!("  alien-llm infer-transformer <text-file> <prompt> [max_new_tokens] [--load ckpt] [--d-model N]");
+    eprintln!("  alien-llm eval-transformer <text-file> [merges] [--load ckpt] [--d-model N]");
     eprintln!("  alien-llm version");
 }
 
@@ -31,12 +32,20 @@ fn get_flag(args: &[String], name: &str) -> Option<String> {
     None
 }
 
+fn get_flag_usize(args: &[String], name: &str, default: usize) -> usize {
+    get_flag(args, name).and_then(|s| s.parse().ok()).unwrap_or(default)
+}
+fn get_flag_f32(args: &[String], name: &str, default: f32) -> f32 {
+    get_flag(args, name).and_then(|s| s.parse().ok()).unwrap_or(default)
+}
+
 fn positional(args: &[String]) -> Vec<String> {
     // skip program and command, skip flag pairs
+    let flags = ["--save","--load","--d-model","--lr","--top-k","--temp","--steps","--merges"];
     let mut out = Vec::new();
     let mut i = 2; // after cmd
     while i < args.len() {
-        if args[i] == "--save" || args[i] == "--load" {
+        if flags.contains(&args[i].as_str()) {
             i += 2;
             continue;
         }
@@ -97,13 +106,15 @@ fn main() {
         "train" => {
             let pos = positional(&args);
             let path = pos.get(0).cloned().unwrap_or_else(|| { usage(); std::process::exit(2); });
-            let steps: usize = pos.get(1).and_then(|s| s.parse().ok()).unwrap_or(100);
-            let merges: usize = pos.get(2).and_then(|s| s.parse().ok()).unwrap_or(20);
+            let steps: usize = get_flag_usize(&args, "--steps", pos.get(1).and_then(|s| s.parse().ok()).unwrap_or(100));
+            let merges: usize = get_flag_usize(&args, "--merges", pos.get(2).and_then(|s| s.parse().ok()).unwrap_or(20));
             let save_path = get_flag(&args, "--save");
+            let d_model = get_flag_usize(&args, "--d-model", 16);
+            let lr = get_flag_f32(&args, "--lr", 0.05);
             let text = load_text(&path);
             let (tok, pairs, vocab) = build_tokenizer_and_pairs(&text, merges);
-            let mut model = AlienModel::new(vocab, 16);
-            let (opt, log) = train_model(&mut model, &pairs, steps, 16, 0.05);
+            let mut model = AlienModel::new(vocab, d_model);
+            let (opt, log) = train_model(&mut model, &pairs, steps, 16, lr);
             let loss_last = log.losses.last().copied().unwrap_or(0.0);
             println!("trained: steps={} vocab={} pairs={}", steps, vocab, pairs.len());
             println!("loss_first={:.6}", log.losses.first().copied().unwrap_or(0.0));
@@ -127,14 +138,21 @@ fn main() {
             let ids: Vec<usize> = tok.encode(&text).iter().map(|&x| x as usize).collect();
             let pairs = make_next_token_pairs(&ids);
             let vocab = tok.vocab_size().max(8);
-            let mut model = AlienModel::new(vocab, 16);
+            let d_model = get_flag_usize(&args, "--d-model", 16);
+            let mut model = AlienModel::new(vocab, d_model);
             if let Some(p) = load_path {
                 let (_opt, step, loss) = model.load_checkpoint(Path::new(&p)).expect("failed to load checkpoint");
                 println!("loaded_checkpoint={} step={} loss={:.6}", p, step, loss);
             } else {
                 let _ = train_model(&mut model, &pairs, 80, 16, 0.05);
             }
-            let out = generate_text(&model, &tok, &prompt, max_new);
+            let temp = get_flag_f32(&args, "--temp", 1.0);
+            let top_k = get_flag_usize(&args, "--top-k", 0);
+            let prompt_ids: Vec<usize> = tok.encode(&prompt).iter().map(|&x| x as usize).collect();
+            let strategy = if top_k > 0 { SamplingStrategy::TopK { k: top_k } } else { SamplingStrategy::Greedy };
+            let cfg = GenerationConfig { max_new_tokens: max_new, temperature: temp, strategy, window_size: 64, seed: 42 };
+            let out_ids = infer_generate(&prompt_ids, &cfg, |ctx| model.forward_logits(*ctx.last().unwrap_or(&0)));
+            let out: String = tok.decode(&out_ids.iter().map(|&x| x as u32).collect::<Vec<_>>());
             println!("{}", out);
         }
         "eval" => {
@@ -168,7 +186,8 @@ fn main() {
             let save_path = get_flag(&args, "--save");
             let text = load_text(&path);
             let (tok, pairs, vocab) = build_tokenizer_and_pairs(&text, merges);
-            let mut model = TrainableTransformer::new(vocab, 32);
+            let d_model = get_flag_usize(&args, "--d-model", 32);
+            let mut model = TrainableTransformer::new(vocab, d_model);
             let log = train_transformer_lm(&mut model, &pairs, steps, 0.01, 1.0);
             let loss_last = log.losses.last().copied().unwrap_or(0.0);
             println!("trained_transformer: steps={} vocab={} pairs={}", steps, vocab, pairs.len());
@@ -195,15 +214,24 @@ fn main() {
             let ids: Vec<usize> = tok.encode(&text).iter().map(|&x| x as usize).collect();
             let pairs = make_next_token_pairs(&ids);
             let vocab = tok.vocab_size().max(8);
-            let mut model = TrainableTransformer::new(vocab, 32);
+            let d_model = get_flag_usize(&args, "--d-model", 32);
+            let mut model = TrainableTransformer::new(vocab, d_model);
             if let Some(p) = load_path {
                 let (_opt, step, loss) = model.load_checkpoint(Path::new(&p)).expect("failed to load checkpoint");
                 println!("loaded_checkpoint={} step={} loss={:.6}", p, step, loss);
             } else {
                 let _ = train_transformer_lm(&mut model, &pairs, 80, 0.01, 1.0);
             }
+            let temp = get_flag_f32(&args, "--temp", 1.0);
+            let top_k = get_flag_usize(&args, "--top-k", 0);
             let prompt_ids: Vec<usize> = tok.encode(&prompt).iter().map(|&x| x as usize).collect();
-            let out_ids = model.generate(&prompt_ids, max_new);
+            let strategy = if top_k > 0 { SamplingStrategy::TopK { k: top_k } } else { SamplingStrategy::Greedy };
+            let cfg = GenerationConfig { max_new_tokens: max_new, temperature: temp, strategy, window_size: 64, seed: 42 };
+            let out_ids = infer_generate(&prompt_ids, &cfg, |ctx| {
+                let (logits, _) = model.forward(ctx);
+                let vs = model.vocab_size;
+                logits[(logits.len()-vs)..].to_vec()
+            });
             let out: String = tok.decode(&out_ids.iter().map(|&x| x as u32).collect::<Vec<_>>());
             println!("{}", out);
         }
@@ -217,7 +245,8 @@ fn main() {
             let ids: Vec<usize> = tok.encode(&text).iter().map(|&x| x as usize).collect();
             let pairs = make_next_token_pairs(&ids);
             let vocab = tok.vocab_size().max(8);
-            let mut model = TrainableTransformer::new(vocab, 32);
+            let d_model = get_flag_usize(&args, "--d-model", 32);
+            let mut model = TrainableTransformer::new(vocab, d_model);
             if let Some(p) = load_path {
                 let (_opt, step, loss) = model.load_checkpoint(Path::new(&p)).expect("failed to load checkpoint");
                 println!("loaded_checkpoint={} step={} loss={:.6}", p, step, loss);
