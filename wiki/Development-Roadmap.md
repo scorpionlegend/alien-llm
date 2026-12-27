@@ -293,7 +293,7 @@ These items are planned follow-ups after 1.0.0-rc.1. They are not marked comple
 
 | # | Status | Next Step | Target | Focus | Key Crate(s) | Notes |
 |---|--------|-----------|--------|-------|--------------|-------|
-| N1 | [ ] | End-to-end Transformer training (autograd) | v1.0.0 | Full trainable Transformer model | llm-transformer, llm-autograd, llm-training, llm-model | Replace reference LM path with real Transformer+autograd training; add grad clipping, LR schedules, eval loop. |
+| N1 | [x] | End-to-end Transformer training (autograd) | v1.0.0 | Full trainable Transformer model | llm-transformer, llm-autograd, llm-training, llm-model | TrainableTransformer (autograd-backed linear params, manual attention backward, grad clipping, LR schedule) added; end-to-end train+generate test passes. |
 | N2 | [ ] | Real dataset pipeline | v1.0.0 | Data loading/packing for training | llm-dataset, llm-tokenizer | File/stream loading, batching, shuffling, token packing/windows, artifact save/load. |
 | N3 | [ ] | Evaluation & regression harness | v1.0.0 | Quality measurement | llm-model, llm-inference, llm-tools | Perplexity/loss, code/instruction evals, tool-call format tests, generation stability regressions. |
 | N4 | [ ] | Performance benchmarks on target hardware | v1.0.0 | Measured baselines | llm-compute, llm-inference | Record CPU numbers on Windows/Linux/macOS per docs/BENCHMARKS.md; optimize matmul/attention/kv-cache. |

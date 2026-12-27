@@ -20,6 +20,10 @@ pub enum Op {
     Relu,
     Sin,
     Cos,
+    Exp,
+    Log,
+    Scale(f32),
+    SumAll,
 }
 
 pub struct Node {
@@ -32,8 +36,6 @@ impl Var {
     pub fn leaf(t: Tensor) -> Self {
         Self { data: t, grad: Rc::new(RefCell::new(None)), node: None }
     }
-
-    pub fn requires_grad(&self) -> bool { self.node.is_some() || true }
 
     pub fn zero_grad(&self) { *self.grad.borrow_mut() = None; }
 
@@ -69,11 +71,30 @@ impl Var {
     pub fn cos(&self) -> Var {
         record(Op::Cos, vec![self.clone()], self.data.cos())
     }
+    pub fn exp(&self) -> Var {
+        let out = Tensor::new(self.data.shape.clone(), self.data.data.iter().map(|&x| x.exp()).collect());
+        record(Op::Exp, vec![self.clone()], out)
+    }
+    pub fn log(&self) -> Var {
+        let out = Tensor::new(self.data.shape.clone(), self.data.data.iter().map(|&x| (x.max(1e-12)).ln()).collect());
+        record(Op::Log, vec![self.clone()], out)
+    }
+    pub fn scale(&self, s: f32) -> Var {
+        let out = Tensor::new(self.data.shape.clone(), self.data.data.iter().map(|&x| x * s).collect());
+        record(Op::Scale(s), vec![self.clone()], out)
+    }
+    /// Sum all elements into a scalar [1]
+    pub fn sum_all(&self) -> Var {
+        let s: f32 = self.data.data.iter().sum();
+        record(Op::SumAll, vec![self.clone()], Tensor::new(vec![1], vec![s]))
+    }
 
     pub fn backward(&self) {
-        // seed gradient with ones
-        self.accum_grad(Tensor::ones(self.data.shape.clone()));
-        // topological order via recursion
+        self.backward_with_grad(Tensor::ones(self.data.shape.clone()));
+    }
+
+    pub fn backward_with_grad(&self, grad: Tensor) {
+        self.accum_grad(grad);
         backward_node(self.node.clone());
     }
 }
@@ -81,7 +102,6 @@ impl Var {
 fn record(op: Op, inputs: Vec<Var>, out_data: Tensor) -> Var {
     let out = Var { data: out_data, grad: Rc::new(RefCell::new(None)), node: None };
     let node = Rc::new(Node { op, inputs, output: out.clone() });
-    // attach node to output
     let mut v = out;
     v.node = Some(node.clone());
     v
@@ -93,24 +113,20 @@ fn backward_node(node: Option<Rc<Node>>) {
         Some(g) => g,
         None => return,
     };
-    match node.op {
+    match node.op.clone() {
         Op::Add => {
             node.inputs[0].accum_grad(out_grad.clone());
             node.inputs[1].accum_grad(out_grad.clone());
         }
         Op::Sub => {
             node.inputs[0].accum_grad(out_grad.clone());
-            // grad wrt second is -out_grad
-            let neg = Tensor::zeros(out_grad.shape.clone()); // placeholder
-            let _ = neg;
-            node.inputs[1].accum_grad(scale(&out_grad, -1.0));
+            node.inputs[1].accum_grad(scale_t(&out_grad, -1.0));
         }
         Op::Mul => {
             node.inputs[0].accum_grad(node.inputs[1].data.clone().mul(&out_grad));
             node.inputs[1].accum_grad(node.inputs[0].data.clone().mul(&out_grad));
         }
         Op::MatMul => {
-            // dA = dC @ B^T ; dB = A^T @ dC
             let a = &node.inputs[0].data;
             let b = &node.inputs[1].data;
             let dc = &out_grad;
@@ -128,9 +144,27 @@ fn backward_node(node: Option<Rc<Node>>) {
             node.inputs[0].accum_grad(node.inputs[0].data.clone().cos().mul(&out_grad));
         }
         Op::Cos => {
-            // d cos = -sin * grad
             let g = node.inputs[0].data.clone().sin().mul(&out_grad);
-            node.inputs[0].accum_grad(scale(&g, -1.0));
+            node.inputs[0].accum_grad(scale_t(&g, -1.0));
+        }
+        Op::Exp => {
+            // d/dx exp(x) = exp(x)
+            node.inputs[0].accum_grad(node.output.data.clone().mul(&out_grad));
+        }
+        Op::Log => {
+            // d/dx log(x) = 1/x
+            let inv: Vec<f32> = node.inputs[0].data.data.iter().map(|&x| 1.0 / x.max(1e-12)).collect();
+            let inv_t = Tensor::new(node.inputs[0].data.shape.clone(), inv);
+            node.inputs[0].accum_grad(inv_t.mul(&out_grad));
+        }
+        Op::Scale(s) => {
+            node.inputs[0].accum_grad(scale_t(&out_grad, s));
+        }
+        Op::SumAll => {
+            // broadcast scalar grad to input shape
+            let g = out_grad.data.get(0).copied().unwrap_or(1.0);
+            let t = Tensor::new(node.inputs[0].data.shape.clone(), vec![g; node.inputs[0].data.numel()]);
+            node.inputs[0].accum_grad(t);
         }
     }
     for inp in &node.inputs {
@@ -138,7 +172,7 @@ fn backward_node(node: Option<Rc<Node>>) {
     }
 }
 
-fn scale(t: &Tensor, s: f32) -> Tensor {
+fn scale_t(t: &Tensor, s: f32) -> Tensor {
     Tensor::new(t.shape.clone(), t.data.iter().map(|&x| x * s).collect())
 }
 
@@ -170,11 +204,17 @@ mod tests {
         let a = Var::leaf(Tensor::new(vec![2, 2], vec![1.0, 2.0, 3.0, 4.0]));
         let b = Var::leaf(Tensor::new(vec![2, 2], vec![1.0, 0.0, 0.0, 1.0]));
         let c = a.matmul(&b);
-        let s = c.relu(); // just chain
-        // sum all
-        let _ = s;
         c.backward();
-        // grad wrt a should be ones @ b^T
         assert!(a.grad().is_some());
+    }
+    #[test]
+    fn grad_exp_log_scale() {
+        let x = Var::leaf(Tensor::new(vec![2], vec![0.0, 1.0]));
+        let y = x.exp().log().scale(2.0).sum_all();
+        y.backward();
+        let g = x.grad().unwrap();
+        // d/dx 2*log(exp(x)) = 2
+        assert!((g.data[0] - 2.0).abs() < 1e-4);
+        assert!((g.data[1] - 2.0).abs() < 1e-4);
     }
 }
