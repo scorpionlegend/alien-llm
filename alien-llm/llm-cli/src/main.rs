@@ -63,6 +63,34 @@ fn load_text(path: &str) -> String {
 }
 
 fn tok_sidecar(ckpt: &str) -> String { format!("{}.tok", ckpt) }
+fn meta_sidecar(ckpt: &str) -> String { format!("{}.meta", ckpt) }
+
+fn save_meta(ckpt: &str, vocab: usize, d_model: usize) {
+    let _ = std::fs::write(meta_sidecar(ckpt), format!("vocab={}\nd_model={}\n", vocab, d_model));
+}
+fn load_meta(ckpt: &str) -> Option<(usize, usize)> {
+    let s = std::fs::read_to_string(meta_sidecar(ckpt)).ok()?;
+    let mut vocab = None; let mut d = None;
+    for line in s.lines() {
+        if let Some(v) = line.strip_prefix("vocab=") { vocab = v.parse().ok(); }
+        if let Some(v) = line.strip_prefix("d_model=") { d = v.parse().ok(); }
+    }
+    Some((vocab?, d?))
+}
+
+fn infer_alien_vocab_from_ckpt(ckpt: &str, d_model: usize) -> Option<usize> {
+    // AlienModel param layout: embed(vocab*d) + proj(d*vocab) = 2*vocab*d
+    let s = std::fs::read_to_string(ckpt).ok()?;
+    // count params lines/values roughly by counting floats; but easier: parse "params" line count.
+    // Checkpoint format is handled by llm_training; we can look for a line starting with "n_params\t" or count.
+    for line in s.lines() {
+        if let Some(v) = line.strip_prefix("n_params\t").or_else(|| line.strip_prefix("n_params=")) {
+            let n: usize = v.trim().parse().ok()?;
+            if d_model > 0 && n % (2*d_model) == 0 { return Some(n / (2*d_model)); }
+        }
+    }
+    None
+}
 
 fn load_or_train_tokenizer(ckpt: Option<&str>, text: &str, merges: usize) -> Tokenizer {
     if let Some(p) = ckpt {
@@ -125,8 +153,10 @@ fn main() {
                 model.save_checkpoint(Path::new(&p), steps, loss_last, &opt).expect("failed to save checkpoint");
                 let tp = tok_sidecar(&p);
                 tok.save(Path::new(&tp)).expect("failed to save tokenizer");
+                save_meta(&p, vocab, d_model);
                 println!("saved_checkpoint={}", p);
                 println!("saved_tokenizer={}", tp);
+                println!("saved_meta={}", meta_sidecar(&p));
             }
         }
         "infer" => {
@@ -135,12 +165,17 @@ fn main() {
             let prompt = pos.get(1).cloned().unwrap_or_else(|| "fn".into());
             let max_new: usize = pos.get(2).and_then(|s| s.parse().ok()).unwrap_or(32);
             let load_path = get_flag(&args, "--load");
+            let mut d_model = get_flag_usize(&args, "--d-model", 16);
+            let mut vocab_override: Option<usize> = None;
+            if let Some(ref p) = load_path {
+                if let Some((v,d)) = load_meta(p) { vocab_override = Some(v); d_model = d; }
+                else if let Some(v) = infer_alien_vocab_from_ckpt(p, d_model) { vocab_override = Some(v); eprintln!("inferred_vocab_from_checkpoint={}", v); }
+            }
             let text = load_text(&path);
             let tok = load_or_train_tokenizer(load_path.as_deref(), &text, 20);
             let ids: Vec<usize> = tok.encode(&text).iter().map(|&x| x as usize).collect();
             let pairs = make_next_token_pairs(&ids);
-            let vocab = tok.vocab_size().max(8);
-            let d_model = get_flag_usize(&args, "--d-model", 16);
+            let vocab = vocab_override.unwrap_or_else(|| tok.vocab_size().max(8));
             let mut model = AlienModel::new(vocab, d_model);
             if let Some(p) = load_path {
                 let (_opt, step, loss) = model.load_checkpoint(Path::new(&p)).expect("failed to load checkpoint");
@@ -162,12 +197,18 @@ fn main() {
             let path = pos.get(0).cloned().unwrap_or_else(|| { usage(); std::process::exit(2); });
             let merges: usize = pos.get(1).and_then(|s| s.parse().ok()).unwrap_or(20);
             let load_path = get_flag(&args, "--load");
+            let mut d_model = get_flag_usize(&args, "--d-model", 16);
+            let mut vocab_override: Option<usize> = None;
+            if let Some(ref p) = load_path {
+                if let Some((v,d)) = load_meta(p) { vocab_override = Some(v); d_model = d; }
+                else if let Some(v) = infer_alien_vocab_from_ckpt(p, d_model) { vocab_override = Some(v); eprintln!("inferred_vocab_from_checkpoint={}", v); }
+            }
             let text = load_text(&path);
             let tok = load_or_train_tokenizer(load_path.as_deref(), &text, merges);
             let ids: Vec<usize> = tok.encode(&text).iter().map(|&x| x as usize).collect();
             let pairs = make_next_token_pairs(&ids);
-            let vocab = tok.vocab_size().max(8);
-            let mut model = AlienModel::new(vocab, 16);
+            let vocab = vocab_override.unwrap_or_else(|| tok.vocab_size().max(8));
+            let mut model = AlienModel::new(vocab, d_model);
             if let Some(p) = load_path {
                 let (_opt, step, loss) = model.load_checkpoint(Path::new(&p)).expect("failed to load checkpoint");
                 println!("loaded_checkpoint={} step={} loss={:.6}", p, step, loss);
@@ -201,8 +242,10 @@ fn main() {
                 model.save_checkpoint(Path::new(&p), steps, loss_last, &opt).expect("failed to save checkpoint");
                 let tp = tok_sidecar(&p);
                 tok.save(Path::new(&tp)).expect("failed to save tokenizer");
+                save_meta(&p, vocab, d_model);
                 println!("saved_checkpoint={}", p);
                 println!("saved_tokenizer={}", tp);
+                println!("saved_meta={}", meta_sidecar(&p));
             }
         }
         "infer-transformer" => {
@@ -280,15 +323,20 @@ fn main() {
             let pos = positional(&args);
             let path = pos.get(0).cloned().unwrap_or_else(|| { usage(); std::process::exit(2); });
             let load_path = get_flag(&args, "--load");
-            let d_model = get_flag_usize(&args, "--d-model", 16);
+            let mut d_model = get_flag_usize(&args, "--d-model", 16);
             let temp = get_flag_f32(&args, "--temp", 0.8);
             let top_k = get_flag_usize(&args, "--top-k", 40);
             let max_new = get_flag_usize(&args, "--max-new", 64);
+            let mut vocab_override: Option<usize> = None;
+            if let Some(ref p) = load_path {
+                if let Some((v,d)) = load_meta(p) { vocab_override = Some(v); d_model = d; }
+                else if let Some(v) = infer_alien_vocab_from_ckpt(p, d_model) { vocab_override = Some(v); eprintln!("inferred_vocab_from_checkpoint={}", v); }
+            }
             let text = load_text(&path);
             let tok = load_or_train_tokenizer(load_path.as_deref(), &text, 20);
             let ids: Vec<usize> = tok.encode(&text).iter().map(|&x| x as usize).collect();
             let pairs = make_next_token_pairs(&ids);
-            let vocab = tok.vocab_size().max(8);
+            let vocab = vocab_override.unwrap_or_else(|| tok.vocab_size().max(8));
             let mut model = AlienModel::new(vocab, d_model);
             if let Some(p) = load_path.clone() {
                 let (_opt, step, loss) = model.load_checkpoint(Path::new(&p)).expect("failed to load checkpoint");

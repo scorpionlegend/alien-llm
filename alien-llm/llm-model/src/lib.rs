@@ -36,6 +36,10 @@ impl AlienModel {
     pub fn forward_logits(&self, token: usize) -> Vec<f32> {
         let tok = token.min(self.vocab_size.saturating_sub(1));
         let e_start = self.embed_offset() + tok * self.dim;
+        let needed = self.bias_offset() + self.vocab_size;
+        if e_start + self.dim > self.params.len() || needed > self.params.len() {
+            panic!("model/checkpoint mismatch: token={} vocab={} dim={} params_len={} (expected at least {}). Re-train and save with this CLI version (writes .ckpt.meta/.ckpt.tok), or pass matching --d-model and use matching tokenizer/checkpoint.", token, self.vocab_size, self.dim, self.params.len(), needed);
+        }
         let mut logits = vec![0.0f32; self.vocab_size];
         for v in 0..self.vocab_size {
             let mut acc = self.params[self.bias_offset() + v];
