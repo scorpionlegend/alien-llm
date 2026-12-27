@@ -7,4 +7,6 @@ authors.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+llm-tokenizer = { path = "../llm-tokenizer" }
+llm-training = { path = "../llm-training" }
 
