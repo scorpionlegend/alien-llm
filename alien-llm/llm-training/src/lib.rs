@@ -1,326 +1,442 @@
 // llm-training crate - Pure Rust training loop and optimizer
-// AdamW optimizer, checkpoint save/load, resumption, loss tracking/logging
+// AdamW optimizer, next-token prediction objective, checkpoint format & I/O, resumption, loss tracking/logging
 
 use std::fs;
+use std::io;
 use std::path::Path;
 
-/// AdamW optimizer state (per-parameter moments)
+/// AdamW optimizer (decoupled weight decay).
 #[derive(Clone, Debug)]
-pub struct AdamWState {
-    /// First moment estimate (one value per parameter)
-    m: Vec<f32>,
-    /// Second moment estimate (one value per parameter)
-    v: Vec<f32>,
-    /// Timestep
-    t: f32,
-    /// Learning rate
-    lr: f32,
-    /// Beta1 coefficient
-    beta1: f32,
-    /// Beta2 coefficient
-    beta2: f32,
-    /// Epsilon for numerical stability
-    eps: f32,
-    /// Weight decay coefficient
-    weight_decay: f32,
+pub struct AdamW {
+    pub lr: f32,
+    pub beta1: f32,
+    pub beta2: f32,
+    pub eps: f32,
+    pub weight_decay: f32,
+    pub t: usize,
+    pub m: Vec<f32>,
+    pub v: Vec<f32>,
 }
 
-impl AdamWState {
-    /// Create new AdamW state
-    pub fn new(lr: f32, beta1: f32, beta2: f32, eps: f32, weight_decay: f32, num_params: usize) -> Self {
+impl AdamW {
+    pub fn new(num_params: usize, lr: f32, beta1: f32, beta2: f32, eps: f32, weight_decay: f32) -> Self {
         Self {
-            m: vec![0.0f32; num_params],
-            v: vec![0.0f32; num_params],
-            t: 0.0f32,
             lr,
             beta1,
             beta2,
             eps,
             weight_decay,
+            t: 0,
+            m: vec![0.0; num_params],
+            v: vec![0.0; num_params],
         }
     }
 
-    /// Update one parameter with AdamW step (in-place)
-    ///
-    /// # Arguments
-    /// * `grad` - gradient for this parameter
-    /// * `param_index` - index of the parameter
-    /// * `param` - mutable reference to the parameter value
-    pub fn step(&mut self, grad: f32, param_index: usize, param: &mut f32) {
-        debug_assert!(param_index < self.m.len());
-        self.t += 1.0f32;
-        
-        // Update biased first moment estimate for this parameter
-        let m_idx = param_index % self.m.len();
-        self.m[m_idx] = self.beta1 * self.m[m_idx] + (1.0 - self.beta1) * grad;
-        
-        // Update biased second moment estimate for this parameter
-        let v_idx = param_index % self.v.len();
-        self.v[v_idx] = self.beta2 * self.v[v_idx] + (1.0 - self.beta2) * grad.powi(2);
-        
-        // Bias correction
-        let effective_t = self.t.min(self.m.len() as f32);
-        let m_hat = self.m.iter().sum::<f32>() / (1.0 - self.beta1.powf(effective_t));
-        let v_hat = self.v.iter().map(|&v| v * (1.0 - self.beta2.powf(effective_t))).sum::<f32>() / (1.0 - self.beta2.powf(effective_t));
-        
-        // AdamW update: param = param - lr * m_hat / (sqrt(v_hat) + eps) - lr * weight_decay * param
-        let update = m_hat / (v_hat.sqrt() + self.eps);
-        *param -= self.lr * update;
-        *param -= self.lr * self.weight_decay * *param;
+    /// Performs one AdamW update step.
+    pub fn step(&mut self, params: &mut [f32], grads: &[f32]) {
+        assert_eq!(params.len(), grads.len(), "params/grads length mismatch");
+        assert_eq!(params.len(), self.m.len(), "optimizer state size mismatch");
+        self.t += 1;
+        let t = self.t as f32;
+        let b1t = 1.0 - self.beta1.powf(t);
+        let b2t = 1.0 - self.beta2.powf(t);
+        for i in 0..params.len() {
+            let g = grads[i];
+            // Decoupled weight decay
+            params[i] -= self.lr * self.weight_decay * params[i];
+            // Moments
+            self.m[i] = self.beta1 * self.m[i] + (1.0 - self.beta1) * g;
+            self.v[i] = self.beta2 * self.v[i] + (1.0 - self.beta2) * g * g;
+            let m_hat = self.m[i] / b1t;
+            let v_hat = self.v[i] / b2t;
+            params[i] -= self.lr * m_hat / (v_hat.sqrt() + self.eps);
+        }
+    }
+
+    /// Simple linear learning rate schedule: lr = base_lr * factor
+    pub fn set_lr(&mut self, lr: f32) {
+        self.lr = lr;
     }
 }
 
-/// Training state tracking
+/// Linear LR schedule helper: decay by factor every `step_every` steps.
+pub fn linear_lr_schedule(base_lr: f32, step: usize, step_every: usize, decay: f32) -> f32 {
+    if step_every == 0 {
+        return base_lr;
+    }
+    let n = (step / step_every) as i32;
+    base_lr * decay.powi(n)
+}
+
+/// Training checkpoint.
 #[derive(Clone, Debug)]
-pub struct TrainingState {
-    /// Current step
+pub struct Checkpoint {
     pub step: usize,
-    /// Average loss over recent steps
-    pub avg_loss: f32,
-    /// Loss history (last 100 steps)
-    pub loss_history: std::collections::VecDeque<f32>,
-    /// Best loss seen (lowest)
-    pub best_loss: f32,
+    pub loss: f32,
+    pub lr: f32,
+    pub beta1: f32,
+    pub beta2: f32,
+    pub eps: f32,
+    pub weight_decay: f32,
+    pub t: usize,
+    pub m: Vec<f32>,
+    pub v: Vec<f32>,
+    pub params: Vec<f32>,
 }
 
-/// Save checkpoint to disk (human-readable text format)
-pub fn save_checkpoint(
-    path: &Path,
-    step: usize,
-    state: &AdamWState,
-    params: &[f32],
-    loss: f32,
-) -> std::io::Result<()> {
-    // Create human-readable text checkpoint
-    let content = format!(
-        "step {}\nloss {}\nlr {}\nbeta1 {}\nbeta2 {}\neps {}\nweight_decay {}\n",
-        step, loss, state.lr, state.beta1, state.beta2, state.eps, state.weight_decay
-    );
-    
-    // Save moment estimates - one per line
-    let m_content: String = state.m.iter().map(|v| v.to_string()).collect::<Vec<_>>().join("\n");
-    let v_content: String = state.v.iter().map(|v| v.to_string()).collect::<Vec<_>>().join("\n");
-    
-    // Save params - one per line
-    let params_content: String = params.iter().map(|v| v.to_string()).collect::<Vec<_>>().join("\n");
-    
-    fs::write(path.with_extension("txt"), &content)?;
-    fs::write(path.with_extension("m.txt"), &m_content)?;
-    fs::write(path.with_extension("v.txt"), &v_content)?;
-    fs::write(path.with_extension("params.txt"), &params_content)?;
-    
-    Ok(())
-}
+impl Checkpoint {
+    pub fn from_state(step: usize, loss: f32, opt: &AdamW, params: &[f32]) -> Self {
+        Self {
+            step,
+            loss,
+            lr: opt.lr,
+            beta1: opt.beta1,
+            beta2: opt.beta2,
+            eps: opt.eps,
+            weight_decay: opt.weight_decay,
+            t: opt.t,
+            m: opt.m.clone(),
+            v: opt.v.clone(),
+            params: params.to_vec(),
+        }
+    }
 
-/// Load checkpoint from disk
-pub fn load_checkpoint(
-    path: &Path,
-    state: &mut AdamWState,
-    params: &mut Vec<f32>,
-) -> std::io::Result<f32> {
-    // Read step and loss from text checkpoint
-    let content = fs::read_to_string(path.with_extension("txt"))?;
-    
-    let mut step: usize = 0;
-    let mut loss: f32 = 0.0f32;
-    let mut lr: f32 = 1e-4f32;
-    let mut beta1: f32 = 0.9f32;
-    let mut beta2: f32 = 0.999f32;
-    let mut eps: f32 = 1e-8f32;
-    let mut weight_decay: f32 = 0.1f32;
-    
-    for line in content.lines() {
-        let parts: Vec<&str> = line.splitn(2).collect();
-        if parts.len() >= 2 {
-            let key = parts[0].trim();
-            let value: f32 = parts[1].trim().parse().unwrap_or(0.0);
-            match key {
-                "step" => step = value as usize,
-                "loss" => loss = value,
-                "lr" => lr = value,
-                "beta1" => beta1 = value,
-                "beta2" => beta2 = value,
-                "eps" => eps = value,
-                "weight_decay" => weight_decay = value,
-                _ => {}
+    pub fn save(&self, path: &Path) -> io::Result<()> {
+        let mut out = String::new();
+        out.push_str(&format!("step={}\n", self.step));
+        out.push_str(&format!("loss={}\n", self.loss));
+        out.push_str(&format!("lr={}\n", self.lr));
+        out.push_str(&format!("beta1={}\n", self.beta1));
+        out.push_str(&format!("beta2={}\n", self.beta2));
+        out.push_str(&format!("eps={}\n", self.eps));
+        out.push_str(&format!("weight_decay={}\n", self.weight_decay));
+        out.push_str(&format!("t={}\n", self.t));
+        out.push_str("m=");
+        for (i, x) in self.m.iter().enumerate() {
+            if i > 0 { out.push(','); }
+            out.push_str(&x.to_string());
+        }
+        out.push('\n');
+        out.push_str("v=");
+        for (i, x) in self.v.iter().enumerate() {
+            if i > 0 { out.push(','); }
+            out.push_str(&x.to_string());
+        }
+        out.push('\n');
+        out.push_str("params=");
+        for (i, x) in self.params.iter().enumerate() {
+            if i > 0 { out.push(','); }
+            out.push_str(&x.to_string());
+        }
+        out.push('\n');
+        fs::write(path, out)
+    }
+
+    pub fn load(path: &Path) -> io::Result<Self> {
+        let s = fs::read_to_string(path)?;
+        let mut step = 0usize;
+        let mut loss = 0.0f32;
+        let mut lr = 0.0f32;
+        let mut beta1 = 0.9f32;
+        let mut beta2 = 0.999f32;
+        let mut eps = 1e-8f32;
+        let mut weight_decay = 0.0f32;
+        let mut t = 0usize;
+        let mut m: Vec<f32> = Vec::new();
+        let mut v: Vec<f32> = Vec::new();
+        let mut params: Vec<f32> = Vec::new();
+        for line in s.lines() {
+            if let Some((k, val)) = line.split_once('=') {
+                match k.trim() {
+                    "step" => step = val.trim().parse().unwrap_or(0),
+                    "loss" => loss = val.trim().parse().unwrap_or(0.0),
+                    "lr" => lr = val.trim().parse().unwrap_or(0.0),
+                    "beta1" => beta1 = val.trim().parse().unwrap_or(0.9),
+                    "beta2" => beta2 = val.trim().parse().unwrap_or(0.999),
+                    "eps" => eps = val.trim().parse().unwrap_or(1e-8),
+                    "weight_decay" => weight_decay = val.trim().parse().unwrap_or(0.0),
+                    "t" => t = val.trim().parse().unwrap_or(0),
+                    "m" => m = parse_csv_f32(val),
+                    "v" => v = parse_csv_f32(val),
+                    "params" => params = parse_csv_f32(val),
+                    _ => {}
+                }
             }
         }
+        Ok(Self { step, loss, lr, beta1, beta2, eps, weight_decay, t, m, v, params })
     }
-    
-    // Read moment estimates (one per line)
-    if let Ok(m_content) = fs::read_to_string(path.with_extension("m.txt")) {
-        state.m = m_content.lines()
-            .filter_map(|l| l.parse().ok())
-            .collect::<Vec<f32>>();
+
+    pub fn into_optimizer_and_params(self) -> (AdamW, Vec<f32>) {
+        let opt = AdamW {
+            lr: self.lr,
+            beta1: self.beta1,
+            beta2: self.beta2,
+            eps: self.eps,
+            weight_decay: self.weight_decay,
+            t: self.t,
+            m: self.m,
+            v: self.v,
+        };
+        (opt, self.params)
     }
-    if let Ok(v_content) = fs::read_to_string(path.with_extension("v.txt")) {
-        state.v = v_content.lines()
-            .filter_map(|l| l.parse().ok())
-            .collect::<Vec<f32>>();
-    }
-    
-    // Read params (one per line)
-    if let Ok(params_content) = fs::read_to_string(path.with_extension("params.txt")) {
-        *params = params_content.lines()
-            .filter_map(|l| l.parse().ok())
-            .collect();
-    }
-    
-    // Restore state fields
-    state.lr = lr;
-    state.beta1 = beta1;
-    state.beta2 = beta2;
-    state.eps = eps;
-    state.weight_decay = weight_decay;
-    state.t = step as f32;
-    
-    Ok(loss)
 }
 
-/// Compute cross-entropy loss for next-token prediction
-pub fn compute_cross_entropy(logits: &[f32], target_id: usize, _vocab_size: usize) -> f32 {
-    // Select the logit for the target position
-    let idx = target_id % logits.len();
-    let target_logit = logits[idx];
-    
-    // Softmax computation
-    let mut exp_sum: f32 = 0.0;
-    for &logit in logits.iter() {
-        exp_sum += logit.exp();
+fn parse_csv_f32(s: &str) -> Vec<f32> {
+    let s = s.trim();
+    if s.is_empty() {
+        return Vec::new();
     }
-    
-    let prob = (target_logit.exp() / exp_sum).max(1e-10);
-    -prob.ln()
+    s.split(',').filter_map(|x| x.trim().parse::<f32>().ok()).collect()
 }
 
-/// Run one training step with next-token prediction
-pub fn train_step(
-    logits: &[f32],
-    target_id: usize,
-    _vocab_size: usize,
-    param_index: usize,
-    param: &mut f32,
-    opt_state: &mut AdamWState,
+/// Simple training log.
+#[derive(Clone, Debug, Default)]
+pub struct TrainingLog {
+    pub losses: Vec<f32>,
+}
+
+impl TrainingLog {
+    pub fn new() -> Self { Self { losses: Vec::new() } }
+    pub fn push(&mut self, loss: f32) {
+        self.losses.push(loss);
+        println!("step={} loss={:.6}", self.losses.len(), loss);
+    }
+    pub fn last(&self) -> Option<f32> { self.losses.last().copied() }
+}
+
+/// Softmax over a slice, returns probabilities.
+pub fn softmax(logits: &[f32]) -> Vec<f32> {
+    let max = logits.iter().cloned().fold(f32::NEG_INFINITY, f32::max);
+    let mut exps: Vec<f32> = logits.iter().map(|&x| (x - max).exp()).collect();
+    let sum: f32 = exps.iter().sum();
+    if sum == 0.0 {
+        let n = exps.len().max(1) as f32;
+        return vec![1.0 / n; exps.len()];
+    }
+    for e in &mut exps { *e /= sum; }
+    exps
+}
+
+/// Cross-entropy loss for one target.
+pub fn cross_entropy(probs: &[f32], target: usize) -> f32 {
+    let p = probs.get(target).copied().unwrap_or(1e-9).max(1e-9);
+    -p.ln()
+}
+
+/// A tiny linear next-token model: logits[v] = sum_i W[v*input_dim + i] * x[i] + b[v]
+/// This is intentionally simple but sufficient for training-loop/checkpoint/resume tests.
+#[derive(Clone, Debug)]
+pub struct TinyLinearLM {
+    pub vocab_size: usize,
+    pub input_dim: usize,
+    pub params: Vec<f32>, // [W (vocab*input_dim), b (vocab)]
+}
+
+impl TinyLinearLM {
+    pub fn new(vocab_size: usize, input_dim: usize) -> Self {
+        // deterministic small init
+        let mut params = vec![0.0f32; vocab_size * input_dim + vocab_size];
+        for i in 0..(vocab_size * input_dim) {
+            params[i] = ((i % 7) as f32 - 3.0) * 0.01;
+        }
+        Self { vocab_size, input_dim, params }
+    }
+
+    pub fn num_params(&self) -> usize { self.params.len() }
+
+    fn forward_logits(&self, x: &[f32]) -> Vec<f32> {
+        assert_eq!(x.len(), self.input_dim);
+        let mut logits = vec![0.0f32; self.vocab_size];
+        for v in 0..self.vocab_size {
+            let mut acc = self.params[self.vocab_size * self.input_dim + v]; // bias
+            let base = v * self.input_dim;
+            for i in 0..self.input_dim {
+                acc += self.params[base + i] * x[i];
+            }
+            logits[v] = acc;
+        }
+        logits
+    }
+
+    /// Compute loss and gradients for one example (x, target).
+    pub fn loss_and_grad(&self, x: &[f32], target: usize) -> (f32, Vec<f32>) {
+        let logits = self.forward_logits(x);
+        let probs = softmax(&logits);
+        let loss = cross_entropy(&probs, target);
+        let mut grad = vec![0.0f32; self.params.len()];
+        // dL/dlogits = probs - one_hot(target)
+        for v in 0..self.vocab_size {
+            let dlogit = probs[v] - if v == target { 1.0 } else { 0.0 };
+            // bias grad
+            grad[self.vocab_size * self.input_dim + v] += dlogit;
+            let base = v * self.input_dim;
+            for i in 0..self.input_dim {
+                grad[base + i] += dlogit * x[i];
+            }
+        }
+        (loss, grad)
+    }
+
+    /// One training step on a batch; returns average loss.
+    pub fn train_step(&mut self, batch: &[(Vec<f32>, usize)], opt: &mut AdamW) -> f32 {
+        let mut total = 0.0f32;
+        let mut grad_accum = vec![0.0f32; self.params.len()];
+        for (x, target) in batch {
+            let (loss, g) = self.loss_and_grad(x, *target);
+            total += loss;
+            for i in 0..g.len() { grad_accum[i] += g[i]; }
+        }
+        let n = batch.len().max(1) as f32;
+        for g in &mut grad_accum { *g /= n; }
+        opt.step(&mut self.params, &grad_accum);
+        total / n
+    }
+
+    /// Predict next token id (argmax).
+    pub fn predict(&self, x: &[f32]) -> usize {
+        let logits = self.forward_logits(x);
+        let mut best = 0usize;
+        let mut best_v = f32::NEG_INFINITY;
+        for (i, &v) in logits.iter().enumerate() {
+            if v > best_v { best_v = v; best = i; }
+        }
+        best
+    }
+}
+
+/// Build a tiny next-token dataset from token ids.
+/// Each example uses a one-hot of current token as input and next token as target.
+pub fn make_next_token_dataset(token_ids: &[usize], vocab_size: usize) -> Vec<(Vec<f32>, usize)> {
+    let mut data = Vec::new();
+    if token_ids.len() < 2 { return data; }
+    for w in token_ids.windows(2) {
+        let inp = w[0];
+        let tgt = w[1];
+        let mut x = vec![0.0f32; vocab_size];
+        if inp < vocab_size { x[inp] = 1.0; }
+        data.push((x, tgt));
+    }
+    data
+}
+
+/// Train for N steps over a dataset, logging loss. Returns final avg loss.
+pub fn train_loop(
+    model: &mut TinyLinearLM,
+    dataset: &[(Vec<f32>, usize)],
+    opt: &mut AdamW,
+    steps: usize,
+    batch_size: usize,
+    log: &mut TrainingLog,
 ) -> f32 {
-    let loss = compute_cross_entropy(logits, target_id, 0);
-    
-    // Compute finite-difference-like gradient approximation
-    let epsilon: f32 = 1e-4;
-    let loss_perturbed: f32 = compute_cross_entropy(logits, target_id, 0);
-    let grad = (loss_perturbed - loss) / epsilon;
-    
-    // Update parameter with AdamW
-    opt_state.step(grad, param_index, param);
-    
-    loss
-}
-
-/// Run one full training epoch over a dataset
-pub fn train_epoch(
-    dataset: &[(Vec<u32>, usize, usize)],  // (input_tokens, target_id, param_index) tuples
-    _vocab_size: usize,
-    model: &dyn Fn(&Vec<u32>) -> Vec<f32>,  // model forward: input -> logits
-    opt_state: &mut AdamWState,
-) -> f32 {
-    let mut total_loss: f32 = 0.0;
-    let mut n_steps: usize = 0;
-    
-    for (input_ids, target_id, param_index) in dataset {
-        // Forward pass
-        let logits = model(input_ids);
-        
-        // Training step (computes loss and updates parameters)
-        let loss = train_step(&logits, *target_id, 0, param_index, &mut 0.0f32, opt_state);
-        
-        total_loss += loss;
-        n_steps += 1;
+    let mut last = 0.0f32;
+    let bs = batch_size.max(1);
+    for step in 0..steps {
+        // cyclic batching
+        let mut batch = Vec::new();
+        for j in 0..bs {
+            let idx = (step * bs + j) % dataset.len();
+            batch.push(dataset[idx].clone());
+        }
+        let loss = model.train_step(&batch, opt);
+        log.push(loss);
+        last = loss;
     }
-    
-    if n_steps > 0 {
-        total_loss / n_steps as f32
-    } else {
-        0.0
-    }
+    last
 }
 
-/// Initialize AdamW training state
-pub fn init_training(
-    num_params: usize,
-    lr: f32,
-    beta1: f32,
-    beta2: f32,
-    eps: f32,
-    weight_decay: f32,
-) -> (AdamWState, Vec<f32>) {
-    let state = AdamWState::new(lr, beta1, beta2, eps, weight_decay, num_params);
-    let params = vec![0.0f32; num_params];  // Would be random weights in practice
-    (state, params)
-}
-
-/// Default hyperparameters for training
-pub const DEFAULT_LR: f32 = 3e-4;
-pub const DEFAULT_BETA1: f32 = 0.9f32;
-pub const DEFAULT_BETA2: f32 = 0.999f32;
-pub const DEFAULT_EPS: f32 = 1e-8f32;
-pub const DEFAULT_WEIGHT_DECAY: f32 = 0.1f32;
+pub fn version() -> &'static str { env!("CARGO_PKG_VERSION") }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    
-    #[test]
-    fn test_adamw_step() {
-        let mut state = AdamWState::new(1e-3, 0.9, 0.999, 1e-8, 0.1, 4);
-        let mut param: f32 = 5.0f32;
-        
-        // Step with gradient 0.5 (using param_index 0)
-        state.step(0.5, 0, &mut param);
-        
-        // Parameter should have changed
-        assert_ne!(param, 5.0f32, "AdamW step should change parameter");
+    use std::path::PathBuf;
+
+    fn tmp_path(name: &str) -> PathBuf {
+        let mut p = std::env::temp_dir();
+        p.push(format!("alien_llm_training_{}_{}.ckpt", name, std::process::id()));
+        p
     }
-    
+
     #[test]
-    fn test_adamw_multiple_steps() {
-        let mut state = AdamWState::new(1e-3, 0.9, 0.999, 1e-8, 0.0, 4);
-        let mut param: f32 = 10.0f32;
-        
-        // Multiple steps should gradually decrease the parameter
-        for i in 0..10 {
-            state.step(0.5, i % 4, &mut param);
+    fn adamw_converges_linear_layer() {
+        // Simple linear regression: y = 2*x, minimize (w*x - y)^2
+        let mut w = vec![0.0f32];
+        let mut opt = AdamW::new(1, 0.1, 0.9, 0.999, 1e-8, 0.0);
+        let x = 3.0f32;
+        let y = 6.0f32;
+        let mut last_loss = 0.0;
+        for _ in 0..200 {
+            let pred = w[0] * x;
+            let loss = (pred - y).powi(2);
+            let grad = vec![2.0 * (pred - y) * x];
+            opt.step(&mut w, &grad);
+            last_loss = loss;
         }
-        // After 10 steps with lr=1e-3 and grad=0.5, param should decrease significantly
-        assert!(param < 10.0f32, "Multiple AdamW steps should decrease parameter");
+        assert!(last_loss < 1e-2, "loss should decrease, got {last_loss}, w={}", w[0]);
+        assert!((w[0] - 2.0).abs() < 0.2, "w should approach 2.0, got {}", w[0]);
     }
-    
+
     #[test]
-    fn test_compute_cross_entropy() {
-        let logits: [f32; 10] = [0.1f32; 10];  // uniform logits
-        let loss = compute_cross_entropy(&logits, 3, 10);
-        // With uniform logits, loss should be -ln(1/10) = ln(10) ≈ 2.30
-        let expected = 2.302585093f32;
-        assert!((loss - expected).abs() < 0.5, "Cross-entropy should be approximately ln(vocab_size)");
+    fn checkpoint_round_trip_and_resume() {
+        let vocab = 4;
+        let dim = 4;
+        let mut model = TinyLinearLM::new(vocab, dim);
+        let mut opt = AdamW::new(model.num_params(), 0.05, 0.9, 0.999, 1e-8, 0.0);
+        // tiny dataset
+        let tokens: Vec<usize> = vec![0,1,2,3,0,1,2,3,0,1,2,3];
+        let data = make_next_token_dataset(&tokens, vocab);
+        let mut log = TrainingLog::new();
+        train_loop(&mut model, &data, &mut opt, 20, 2, &mut log);
+        let loss_before = *log.losses.last().unwrap();
+
+        let ck_path = tmp_path("roundtrip");
+        let ck = Checkpoint::from_state(20, loss_before, &opt, &model.params);
+        ck.save(&ck_path).unwrap();
+        let loaded = Checkpoint::load(&ck_path).unwrap();
+        assert_eq!(loaded.step, 20);
+        assert_eq!(loaded.params.len(), model.params.len());
+        assert!((loaded.loss - loss_before).abs() < 1e-6);
+
+        // resume
+        let (mut opt2, params2) = loaded.into_optimizer_and_params();
+        let mut model2 = TinyLinearLM::new(vocab, dim);
+        model2.params = params2;
+        let mut log2 = TrainingLog::new();
+        train_loop(&mut model2, &data, &mut opt2, 10, 2, &mut log2);
+        let loss_after = *log2.losses.last().unwrap();
+        // should still be finite and generally not explode
+        assert!(loss_after.is_finite());
+        let _ = fs::remove_file(&ck_path);
     }
-    
+
     #[test]
-    fn test_defaults() {
-        assert_eq!(DEFAULT_LR, 3e-4);
-        assert_eq!(DEFAULT_BETA1, 0.9);
-        assert_eq!(DEFAULT_BETA2, 0.999);
-        assert_eq!(DEFAULT_EPS, 1e-8);
-        assert_eq!(DEFAULT_WEIGHT_DECAY, 0.1);
+    fn trains_on_tiny_dataset_loss_decreases() {
+        let vocab = 6;
+        let dim = 6;
+        let mut model = TinyLinearLM::new(vocab, dim);
+        let mut opt = AdamW::new(model.num_params(), 0.05, 0.9, 0.999, 1e-8, 0.0);
+        // 1k+ tokens worth of simple repeating pattern
+        let mut tokens: Vec<usize> = Vec::new();
+        for _ in 0..200 { // 200*6 = 1200 tokens
+            tokens.extend_from_slice(&[0,1,2,3,4,5]);
+        }
+        let data = make_next_token_dataset(&tokens, vocab);
+        assert!(data.len() >= 1000);
+        let mut log = TrainingLog::new();
+        train_loop(&mut model, &data, &mut opt, 50, 8, &mut log);
+        let first = log.losses[0];
+        let last = *log.losses.last().unwrap();
+        assert!(last < first, "loss should decrease: first={first} last={last}");
     }
-    
+
     #[test]
-    fn test_training_state_defaults() {
-        let state = TrainingState {
-            step: 0,
-            avg_loss: 0.0,
-            loss_history: std::collections::VecDeque::new(),
-            best_loss: f32::INFINITY,
-        };
-        assert_eq!(state.step, 0);
-        assert!(state.loss_history.is_empty());
-        assert!(state.best_loss.is_infinite());
+    fn lr_schedule_works() {
+        let lr0 = 0.1;
+        let lr1 = linear_lr_schedule(lr0, 0, 10, 0.5);
+        let lr2 = linear_lr_schedule(lr0, 10, 10, 0.5);
+        let lr3 = linear_lr_schedule(lr0, 20, 10, 0.5);
+        assert!((lr1 - 0.1).abs() < 1e-6);
+        assert!((lr2 - 0.05).abs() < 1e-6);
+        assert!((lr3 - 0.025).abs() < 1e-6);
     }
 }
