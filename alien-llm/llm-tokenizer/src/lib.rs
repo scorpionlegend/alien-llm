@@ -148,6 +148,60 @@ impl Tokenizer {
     pub fn eos(&self) -> u32 { self.special[&SpecialToken::Eos] }
     pub fn pad(&self) -> u32 { self.special[&SpecialToken::Pad] }
     pub fn unk(&self) -> u32 { self.special[&SpecialToken::Unk] }
+
+    pub fn save(&self, path: &std::path::Path) -> std::io::Result<()> {
+        use std::io::Write;
+        let mut f = std::fs::File::create(path)?;
+        writeln!(f, "next_id\t{}", self.next_id)?;
+        writeln!(f, "#merges")?;
+        for (a,b) in &self.merges {
+            writeln!(f, "{}\t{}", a, b)?;
+        }
+        writeln!(f, "#vocab")?;
+        for (id, tok) in &self.inv_vocab {
+            writeln!(f, "{}\t{}", id, tok)?;
+        }
+        Ok(())
+    }
+
+    pub fn load(path: &std::path::Path) -> std::io::Result<Self> {
+        let s = std::fs::read_to_string(path)?;
+        let mut next_id: u32 = 0;
+        let mut merges: Vec<(String,String)> = Vec::new();
+        let mut vocab: std::collections::HashMap<String,u32> = std::collections::HashMap::new();
+        let mut inv_vocab: std::collections::BTreeMap<u32,String> = std::collections::BTreeMap::new();
+        let mut section = "";
+        for line in s.lines() {
+            if line.starts_with("next_id\t") {
+                next_id = line.split('\t').nth(1).unwrap_or("0").parse().unwrap_or(0);
+                continue;
+            }
+            if line == "#merges" { section = "merges"; continue; }
+            if line == "#vocab" { section = "vocab"; continue; }
+            match section {
+                "merges" => {
+                    let mut parts = line.splitn(2,'\t');
+                    if let (Some(a), Some(b)) = (parts.next(), parts.next()) { merges.push((unesc(a), unesc(b))); }
+                }
+                "vocab" => {
+                    let mut parts = line.splitn(2,'\t');
+                    if let (Some(id_s), Some(tok)) = (parts.next(), parts.next()) {
+                        if let Ok(id) = id_s.parse::<u32>() {
+                            let t = unesc(tok);
+                            vocab.insert(t.clone(), id);
+                            inv_vocab.insert(id, t);
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        let mut special = std::collections::HashMap::new();
+        for sp in [SpecialToken::Pad, SpecialToken::Unk, SpecialToken::Bos, SpecialToken::Eos] {
+            if let Some(&id) = vocab.get(sp.as_str()) { special.insert(sp, id); }
+        }
+        Ok(Self { vocab, inv_vocab, merges, special, next_id })
+    }
 }
 
 fn apply_merge(word: &[String], pair: &(String, String)) -> Vec<String> {
@@ -160,6 +214,25 @@ fn apply_merge(word: &[String], pair: &(String, String)) -> Vec<String> {
         } else {
             out.push(word[i].clone());
             i += 1;
+        }
+    }
+    out
+}
+
+fn unesc(s: &str) -> String {
+    let mut out = String::new();
+    let mut chars = s.chars();
+    while let Some(c) = chars.next() {
+        if c == '\\' {
+            match chars.next() {
+                Some('t') => out.push('\t'),
+                Some('n') => out.push('\n'),
+                Some('\\') => out.push('\\'),
+                Some(x) => { out.push('\\'); out.push(x); }
+                None => out.push('\\'),
+            }
+        } else {
+            out.push(c);
         }
     }
     out

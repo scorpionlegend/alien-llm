@@ -51,6 +51,23 @@ fn load_text(path: &str) -> String {
     ds.samples.iter().map(|s| s.text.as_str()).collect::<Vec<_>>().join("\n")
 }
 
+fn tok_sidecar(ckpt: &str) -> String { format!("{}.tok", ckpt) }
+
+fn load_or_train_tokenizer(ckpt: Option<&str>, text: &str, merges: usize) -> Tokenizer {
+    if let Some(p) = ckpt {
+        let tp = tok_sidecar(p);
+        if Path::new(&tp).exists() {
+            if let Ok(tok) = Tokenizer::load(Path::new(&tp)) {
+                eprintln!("loaded_tokenizer={}", tp);
+                return tok;
+            }
+        }
+    }
+    let mut tok = Tokenizer::new();
+    tok.train(&[text], merges);
+    tok
+}
+
 fn build_tokenizer_and_pairs(text: &str, merges: usize) -> (Tokenizer, Vec<(usize, usize)>, usize) {
     let mut tok = Tokenizer::new();
     tok.train(&[text], merges);
@@ -84,7 +101,7 @@ fn main() {
             let merges: usize = pos.get(2).and_then(|s| s.parse().ok()).unwrap_or(20);
             let save_path = get_flag(&args, "--save");
             let text = load_text(&path);
-            let (_tok, pairs, vocab) = build_tokenizer_and_pairs(&text, merges);
+            let (tok, pairs, vocab) = build_tokenizer_and_pairs(&text, merges);
             let mut model = AlienModel::new(vocab, 16);
             let (opt, log) = train_model(&mut model, &pairs, steps, 16, 0.05);
             let loss_last = log.losses.last().copied().unwrap_or(0.0);
@@ -93,7 +110,10 @@ fn main() {
             println!("loss_last={:.6}", loss_last);
             if let Some(p) = save_path {
                 model.save_checkpoint(Path::new(&p), steps, loss_last, &opt).expect("failed to save checkpoint");
+                let tp = tok_sidecar(&p);
+                tok.save(Path::new(&tp)).expect("failed to save tokenizer");
                 println!("saved_checkpoint={}", p);
+                println!("saved_tokenizer={}", tp);
             }
         }
         "infer" => {
@@ -103,7 +123,10 @@ fn main() {
             let max_new: usize = pos.get(2).and_then(|s| s.parse().ok()).unwrap_or(32);
             let load_path = get_flag(&args, "--load");
             let text = load_text(&path);
-            let (tok, pairs, vocab) = build_tokenizer_and_pairs(&text, 20);
+            let tok = load_or_train_tokenizer(load_path.as_deref(), &text, 20);
+            let ids: Vec<usize> = tok.encode(&text).iter().map(|&x| x as usize).collect();
+            let pairs = make_next_token_pairs(&ids);
+            let vocab = tok.vocab_size().max(8);
             let mut model = AlienModel::new(vocab, 16);
             if let Some(p) = load_path {
                 let (_opt, step, loss) = model.load_checkpoint(Path::new(&p)).expect("failed to load checkpoint");
@@ -120,7 +143,10 @@ fn main() {
             let merges: usize = pos.get(1).and_then(|s| s.parse().ok()).unwrap_or(20);
             let load_path = get_flag(&args, "--load");
             let text = load_text(&path);
-            let (_tok, pairs, vocab) = build_tokenizer_and_pairs(&text, merges);
+            let tok = load_or_train_tokenizer(load_path.as_deref(), &text, merges);
+            let ids: Vec<usize> = tok.encode(&text).iter().map(|&x| x as usize).collect();
+            let pairs = make_next_token_pairs(&ids);
+            let vocab = tok.vocab_size().max(8);
             let mut model = AlienModel::new(vocab, 16);
             if let Some(p) = load_path {
                 let (_opt, step, loss) = model.load_checkpoint(Path::new(&p)).expect("failed to load checkpoint");
@@ -141,7 +167,7 @@ fn main() {
             let merges: usize = pos.get(2).and_then(|s| s.parse().ok()).unwrap_or(20);
             let save_path = get_flag(&args, "--save");
             let text = load_text(&path);
-            let (_tok, pairs, vocab) = build_tokenizer_and_pairs(&text, merges);
+            let (tok, pairs, vocab) = build_tokenizer_and_pairs(&text, merges);
             let mut model = TrainableTransformer::new(vocab, 32);
             let log = train_transformer_lm(&mut model, &pairs, steps, 0.01, 1.0);
             let loss_last = log.losses.last().copied().unwrap_or(0.0);
@@ -152,7 +178,10 @@ fn main() {
                 // save params via checkpoint (optimizer state minimal)
                 let opt = AdamW::new(model.param_count(), 0.01, 0.9, 0.999, 1e-8, 0.01);
                 model.save_checkpoint(Path::new(&p), steps, loss_last, &opt).expect("failed to save checkpoint");
+                let tp = tok_sidecar(&p);
+                tok.save(Path::new(&tp)).expect("failed to save tokenizer");
                 println!("saved_checkpoint={}", p);
+                println!("saved_tokenizer={}", tp);
             }
         }
         "infer-transformer" => {
@@ -162,7 +191,10 @@ fn main() {
             let max_new: usize = pos.get(2).and_then(|s| s.parse().ok()).unwrap_or(32);
             let load_path = get_flag(&args, "--load");
             let text = load_text(&path);
-            let (tok, pairs, vocab) = build_tokenizer_and_pairs(&text, 20);
+            let tok = load_or_train_tokenizer(load_path.as_deref(), &text, 20);
+            let ids: Vec<usize> = tok.encode(&text).iter().map(|&x| x as usize).collect();
+            let pairs = make_next_token_pairs(&ids);
+            let vocab = tok.vocab_size().max(8);
             let mut model = TrainableTransformer::new(vocab, 32);
             if let Some(p) = load_path {
                 let (_opt, step, loss) = model.load_checkpoint(Path::new(&p)).expect("failed to load checkpoint");
@@ -181,7 +213,10 @@ fn main() {
             let merges: usize = pos.get(1).and_then(|s| s.parse().ok()).unwrap_or(20);
             let load_path = get_flag(&args, "--load");
             let text = load_text(&path);
-            let (_tok, pairs, vocab) = build_tokenizer_and_pairs(&text, merges);
+            let tok = load_or_train_tokenizer(load_path.as_deref(), &text, merges);
+            let ids: Vec<usize> = tok.encode(&text).iter().map(|&x| x as usize).collect();
+            let pairs = make_next_token_pairs(&ids);
+            let vocab = tok.vocab_size().max(8);
             let mut model = TrainableTransformer::new(vocab, 32);
             if let Some(p) = load_path {
                 let (_opt, step, loss) = model.load_checkpoint(Path::new(&p)).expect("failed to load checkpoint");
