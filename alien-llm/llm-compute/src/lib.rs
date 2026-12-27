@@ -279,3 +279,5 @@ mod tests {
         assert_eq!(c.block_k, 128);
     }
 }
+pub mod gpu;
+
