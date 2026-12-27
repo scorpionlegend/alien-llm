@@ -11,6 +11,7 @@ name = "alien-llm"
 path = "src/main.rs"
 
 [dependencies]
+llm-dataset = { path = "../llm-dataset" }
 llm-training = { path = "../llm-training" }
 llm-tokenizer = { path = "../llm-tokenizer" }
 llm-model = { path = "../llm-model" }

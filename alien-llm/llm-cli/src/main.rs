@@ -1,6 +1,6 @@
 use std::env;
-use std::fs;
 use std::path::Path;
+use llm_dataset::Dataset;
 use llm_tokenizer::Tokenizer;
 use llm_model::{AlienModel, make_next_token_pairs, train_model, generate_text};
 use llm_model::autograd_transformer::{TrainableTransformer, train_transformer_lm};
@@ -46,6 +46,11 @@ fn positional(args: &[String]) -> Vec<String> {
     out
 }
 
+fn load_text(path: &str) -> String {
+    let ds = Dataset::load_text_file(Path::new(path)).expect("failed to load dataset");
+    ds.samples.iter().map(|s| s.text.as_str()).collect::<Vec<_>>().join("\n")
+}
+
 fn build_tokenizer_and_pairs(text: &str, merges: usize) -> (Tokenizer, Vec<(usize, usize)>, usize) {
     let mut tok = Tokenizer::new();
     tok.train(&[text], merges);
@@ -78,7 +83,7 @@ fn main() {
             let steps: usize = pos.get(1).and_then(|s| s.parse().ok()).unwrap_or(100);
             let merges: usize = pos.get(2).and_then(|s| s.parse().ok()).unwrap_or(20);
             let save_path = get_flag(&args, "--save");
-            let text = fs::read_to_string(&path).expect("failed to read text file");
+            let text = load_text(&path);
             let (_tok, pairs, vocab) = build_tokenizer_and_pairs(&text, merges);
             let mut model = AlienModel::new(vocab, 16);
             let (opt, log) = train_model(&mut model, &pairs, steps, 16, 0.05);
@@ -97,7 +102,7 @@ fn main() {
             let prompt = pos.get(1).cloned().unwrap_or_else(|| "fn".into());
             let max_new: usize = pos.get(2).and_then(|s| s.parse().ok()).unwrap_or(32);
             let load_path = get_flag(&args, "--load");
-            let text = fs::read_to_string(&path).expect("failed to read text file");
+            let text = load_text(&path);
             let (tok, pairs, vocab) = build_tokenizer_and_pairs(&text, 20);
             let mut model = AlienModel::new(vocab, 16);
             if let Some(p) = load_path {
@@ -114,7 +119,7 @@ fn main() {
             let path = pos.get(0).cloned().unwrap_or_else(|| { usage(); std::process::exit(2); });
             let merges: usize = pos.get(1).and_then(|s| s.parse().ok()).unwrap_or(20);
             let load_path = get_flag(&args, "--load");
-            let text = fs::read_to_string(&path).expect("failed to read text file");
+            let text = load_text(&path);
             let (_tok, pairs, vocab) = build_tokenizer_and_pairs(&text, merges);
             let mut model = AlienModel::new(vocab, 16);
             if let Some(p) = load_path {
@@ -135,7 +140,7 @@ fn main() {
             let steps: usize = pos.get(1).and_then(|s| s.parse().ok()).unwrap_or(100);
             let merges: usize = pos.get(2).and_then(|s| s.parse().ok()).unwrap_or(20);
             let save_path = get_flag(&args, "--save");
-            let text = fs::read_to_string(&path).expect("failed to read text file");
+            let text = load_text(&path);
             let (_tok, pairs, vocab) = build_tokenizer_and_pairs(&text, merges);
             let mut model = TrainableTransformer::new(vocab, 32);
             let log = train_transformer_lm(&mut model, &pairs, steps, 0.01, 1.0);
@@ -156,7 +161,7 @@ fn main() {
             let prompt = pos.get(1).cloned().unwrap_or_else(|| "fn".into());
             let max_new: usize = pos.get(2).and_then(|s| s.parse().ok()).unwrap_or(32);
             let load_path = get_flag(&args, "--load");
-            let text = fs::read_to_string(&path).expect("failed to read text file");
+            let text = load_text(&path);
             let (tok, pairs, vocab) = build_tokenizer_and_pairs(&text, 20);
             let mut model = TrainableTransformer::new(vocab, 32);
             if let Some(p) = load_path {
@@ -175,7 +180,7 @@ fn main() {
             let path = pos.get(0).cloned().unwrap_or_else(|| { usage(); std::process::exit(2); });
             let merges: usize = pos.get(1).and_then(|s| s.parse().ok()).unwrap_or(20);
             let load_path = get_flag(&args, "--load");
-            let text = fs::read_to_string(&path).expect("failed to read text file");
+            let text = load_text(&path);
             let (_tok, pairs, vocab) = build_tokenizer_and_pairs(&text, merges);
             let mut model = TrainableTransformer::new(vocab, 32);
             if let Some(p) = load_path {
