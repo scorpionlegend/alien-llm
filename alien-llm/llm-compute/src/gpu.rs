@@ -144,7 +144,7 @@ pub struct CudaBackend;
 impl ComputeBackend for CudaBackend {
     fn kind(&self) -> BackendKind { BackendKind::Cuda }
     fn name(&self) -> &'static str { "cuda" }
-    fn is_available(&self) -> bool { false } // no CUDA runtime wired in pure-Rust build
+    fn is_available(&self) -> bool { cfg!(feature = "cuda") && false } // feature gate exists; real CUDA runtime binding not wired
     fn matmul(&self, _a: &[f32], _b: &[f32], _m: usize, _k: usize, _n: usize) -> Result<Vec<f32>> {
         Err(ComputeError::Unavailable("CUDA runtime not available in this pure-Rust build".into()))
     }
@@ -156,7 +156,7 @@ pub struct MetalBackend;
 impl ComputeBackend for MetalBackend {
     fn kind(&self) -> BackendKind { BackendKind::Metal }
     fn name(&self) -> &'static str { "metal" }
-    fn is_available(&self) -> bool { false }
+    fn is_available(&self) -> bool { cfg!(feature = "metal") && false } // feature gate exists; real Metal runtime binding not wired
     fn matmul(&self, _a: &[f32], _b: &[f32], _m: usize, _k: usize, _n: usize) -> Result<Vec<f32>> {
         Err(ComputeError::Unavailable("Metal runtime not available in this pure-Rust build".into()))
     }
