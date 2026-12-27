@@ -295,7 +295,7 @@ These items are planned follow-ups after 1.0.0-rc.1. They are not marked comple
 |---|--------|-----------|--------|-------|--------------|-------|
 | N1 | [x] | End-to-end Transformer training (autograd) | v1.0.0 | Full trainable Transformer model | llm-transformer, llm-autograd, llm-training, llm-model | TrainableTransformer (autograd-backed linear params, manual attention backward, grad clipping, LR schedule) added; end-to-end train+generate test passes. |
 | N2 | [x] | Real dataset pipeline | v1.0.0 | Data loading/packing for training | llm-dataset, llm-tokenizer | Dataset load/stream, deterministic shuffle, packing, sliding windows, batching, token artifact save/load, next-token pairs. |
-| N3 | [ ] | Evaluation & regression harness | v1.0.0 | Quality measurement | llm-model, llm-inference, llm-tools | Perplexity/loss, code/instruction evals, tool-call format tests, generation stability regressions. |
+| N3 | [x] | Evaluation & regression harness | v1.0.0 | Quality measurement | llm-model, llm-inference, llm-tools | llm-eval added: perplexity/accuracy eval, code-generation eval cases, tool-call format validation, generation stability regression tests. |
 | N4 | [ ] | Performance benchmarks on target hardware | v1.0.0 | Measured baselines | llm-compute, llm-inference | Record CPU numbers on Windows/Linux/macOS per docs/BENCHMARKS.md; optimize matmul/attention/kv-cache. |
 | N5 | [ ] | Real GPU backends (feature-gated) | v1.1.0 | CUDA/Metal execution | llm-compute | Platform bindings/kernels behind features; keep pure-Rust default build; CPU parity tests. |
 | N6 | [ ] | Distributed training transport | v1.1.0 | Real multi-worker training | llm-training, llm-compute | Replace local all-reduce simulation with multi-process/node transport. |

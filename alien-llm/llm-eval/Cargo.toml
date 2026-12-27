@@ -1,0 +1,13 @@
+[package]
+name = "llm-eval"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+authors.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+llm-model = { path = "../llm-model" }
+llm-tokenizer = { path = "../llm-tokenizer" }
+llm-inference = { path = "../llm-inference" }
+llm-tools = { path = "../llm-tools" }
