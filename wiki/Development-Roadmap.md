@@ -20,7 +20,7 @@ The project follows semantic versioning and is organized into a Cargo workspace 
 | 6 | [x] | CPU Computation Engine | v0.5.0 | Optimized CPU kernels | llm-compute | llm-tensor, llm-autograd, llm-transformer |
 | 7 | [x] | Training Engine | v0.6.0 | Training loop, AdamW, checkpoints | llm-training | llm-tensor, llm-autograd, llm-transformer, llm-tokenizer |
 | 8 | [x] | First Trained Alien Model | v0.7.0 | Train & validate first model | (all) | All prior |
-| 9 | [ ] | Inference Engine | v0.8.0 | Generation, sampling, windows | llm-inference | llm-tensor, llm-autograd, llm-transformer |
+| 9 | [x] | Inference Engine | v0.8.0 | Generation, sampling, windows | llm-inference | llm-tensor, llm-autograd, llm-transformer |
 | 10 | [ ] | Coding Capabilities & Instruction Tuning | v0.9.0 | SFT for coding tasks | (training) | llm-training, llm-tokenizer, llm-transformer |
 | 11 | [ ] | Structured Tool Calling | v1.0.0-rc1 | Tool protocol & permissions | llm-tools | llm-model, llm-transformer |
 | 12 | [ ] | Vision Encoder | v1.0.0-rc2 | Image preprocessing & patching | llm-vision | llm-tensor, llm-transformer |
@@ -158,7 +158,7 @@ The project follows semantic versioning and is organized into a Cargo workspace 
 | Field | Details |
 |-------|---------|
 | Version | v0.8.0 |
-| Status | [ ] Not started |
+| Status | [x] Complete |
 | Objectives | Optimized text generation; beam search & sampling; token window management |
 | Planned Implementation | `llm-inference`: greedy, top-k, top-p (nucleus) sampling; temperature control; token window/truncation; batch generation |
 | Dependencies | llm-tensor, llm-autograd, llm-transformer |
