@@ -23,7 +23,7 @@ The project follows semantic versioning and is organized into a Cargo workspace 
 | 9 | [x] | Inference Engine | v0.8.0 | Generation, sampling, windows | llm-inference | llm-tensor, llm-autograd, llm-transformer |
 | 10 | [x] | Coding Capabilities & Instruction Tuning | v0.9.0 | SFT for coding tasks | (training) | llm-training, llm-tokenizer, llm-transformer |
 | 11 | [x] | Structured Tool Calling | v1.0.0-rc1 | Tool protocol & permissions | llm-tools | llm-model, llm-transformer |
-| 12 | [ ] | Vision Encoder | v1.0.0-rc2 | Image preprocessing & patching | llm-vision | llm-tensor, llm-transformer |
+| 12 | [x] | Vision Encoder | v1.0.0-rc2 | Image preprocessing & patching | llm-vision | llm-tensor, llm-transformer |
 | 13 | [ ] | Multimodal Integration | v1.0.0-rc3 | Text+image integration | llm-multimodal | llm-vision, llm-model, llm-transformer |
 | 14 | [ ] | Visual Debugging Workflows | v1.0.0 | Screenshot-to-code-fix | (multimodal) | llm-multimodal, llm-tools, llm-transformer |
 | 15 | [ ] | GPU Acceleration & Optimization | v1.1.0 | CUDA/Metal/Vulkan backends | (compute) | llm-compute, llm-transformer, llm-training |
@@ -203,7 +203,7 @@ The project follows semantic versioning and is organized into a Cargo workspace 
 | Field | Details |
 |-------|---------|
 | Version | v1.0.0-rc2 |
-| Status | [ ] Not started |
+| Status | [x] Complete |
 | Objectives | Visual encoder foundation; image preprocessing & patching; integrate visual embeddings with LM |
 | Planned Implementation | `llm-vision`: image processing & visual encoding; resize & normalize; patch extraction & embedding; visual tokenization; modality integration point |
 | Dependencies | llm-tensor, llm-transformer |
