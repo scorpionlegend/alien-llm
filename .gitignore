@@ -8,3 +8,8 @@
 Thumbs.db
 *.swp
 *.tmp
+# Local training artifacts
+corpus.txt
+*.ckpt
+*.ckpt.tok
+
