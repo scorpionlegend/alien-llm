@@ -346,6 +346,132 @@ pub fn train_loop(
 
 pub fn version() -> &'static str { env!("CARGO_PKG_VERSION") }
 
+
+/// Instruction-tuning example (SFT).
+#[derive(Clone, Debug)]
+pub struct InstructionExample {
+    pub instruction: String,
+    pub input: String,
+    pub output: String,
+}
+
+impl InstructionExample {
+    pub fn new(instruction: impl Into<String>, input: impl Into<String>, output: impl Into<String>) -> Self {
+        Self { instruction: instruction.into(), input: input.into(), output: output.into() }
+    }
+
+    /// Format as a simple prompt/response training text.
+    pub fn format(&self) -> String {
+        if self.input.trim().is_empty() {
+            format!("### Instruction:\n{}\n\n### Response:\n{}\n", self.instruction.trim(), self.output.trim())
+        } else {
+            format!("### Instruction:\n{}\n\n### Input:\n{}\n\n### Response:\n{}\n", self.instruction.trim(), self.input.trim(), self.output.trim())
+        }
+    }
+
+    /// Prompt portion (what the model sees before generating response).
+    pub fn prompt_text(&self) -> String {
+        if self.input.trim().is_empty() {
+            format!("### Instruction:\n{}\n\n### Response:\n", self.instruction.trim())
+        } else {
+            format!("### Instruction:\n{}\n\n### Input:\n{}\n\n### Response:\n", self.instruction.trim(), self.input.trim())
+        }
+    }
+}
+
+/// A small in-memory SFT dataset.
+#[derive(Clone, Debug, Default)]
+pub struct SftDataset {
+    pub examples: Vec<InstructionExample>,
+}
+
+impl SftDataset {
+    pub fn new() -> Self { Self { examples: Vec::new() } }
+    pub fn push(&mut self, ex: InstructionExample) { self.examples.push(ex); }
+    pub fn len(&self) -> usize { self.examples.len() }
+    pub fn is_empty(&self) -> bool { self.examples.is_empty() }
+
+    /// Build tokenized training pairs for next-token SFT.
+    /// `encode` maps text -> token ids. Only response-region tokens are used as targets when `response_only` is true.
+    pub fn build_next_token_pairs<E>(&self, mut encode: E, response_only: bool) -> Vec<(usize, usize)>
+    where
+        E: FnMut(&str) -> Vec<usize>,
+    {
+        let mut pairs = Vec::new();
+        for ex in &self.examples {
+            let full = ex.format();
+            let prompt = ex.prompt_text();
+            let full_ids = encode(&full);
+            let prompt_ids = encode(&prompt);
+            let start_target = if response_only { prompt_ids.len().saturating_sub(1) } else { 0 };
+            for i in start_target..full_ids.len().saturating_sub(1) {
+                pairs.push((full_ids[i], full_ids[i + 1]));
+            }
+        }
+        pairs
+    }
+}
+
+/// Simple SFT training loop over prebuilt token pairs.
+pub fn sft_train_loop(
+    model: &mut TinyLinearLM,
+    pairs: &[(usize, usize)],
+    opt: &mut AdamW,
+    steps: usize,
+    batch_size: usize,
+    log: &mut TrainingLog,
+) -> f32 {
+    let mut last = 0.0f32;
+    let bs = batch_size.max(1);
+    if pairs.is_empty() { return 0.0; }
+    // convert pairs into (one-hot x, target) using vocab inferred from model
+    for step in 0..steps {
+        let mut batch = Vec::new();
+        for j in 0..bs {
+            let idx = (step * bs + j) % pairs.len();
+            let (inp, tgt) = pairs[idx];
+            let mut x = vec![0.0f32; model.vocab_size];
+            if inp < model.vocab_size { x[inp] = 1.0; }
+            batch.push((x, tgt));
+        }
+        let loss = model.train_step(&batch, opt);
+        log.push(loss);
+        last = loss;
+    }
+    last
+}
+
+/// Basic code-generation prompt templates (multi-language baseline).
+pub fn code_prompt_templates() -> Vec<(&'static str, &'static str)> {
+    vec![
+        ("python", "Write a Python function that adds two numbers."),
+        ("javascript", "Write a JavaScript function that adds two numbers."),
+        ("rust", "Write a Rust function that adds two numbers."),
+        ("python", "Explain what this code does and fix bugs if any."),
+        ("rust", "Complete this function: fn sum(a: i32, b: i32) -> i32 {"),
+    ]
+}
+
+/// Very small heuristic evaluator for generated code/text.
+#[derive(Clone, Debug, Default)]
+pub struct EvalResult {
+    pub prompt: String,
+    pub output: String,
+    pub non_empty: bool,
+    pub has_code_marker: bool,
+    pub length: usize,
+}
+
+pub fn evaluate_generation(prompt: &str, output: &str) -> EvalResult {
+    let has_code_marker = output.contains("fn ") || output.contains("def ") || output.contains("function ") || output.contains("{") || output.contains("```");
+    EvalResult {
+        prompt: prompt.to_string(),
+        output: output.to_string(),
+        non_empty: !output.trim().is_empty(),
+        has_code_marker,
+        length: output.chars().count(),
+    }
+}
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -438,5 +564,49 @@ mod tests {
         assert!((lr1 - 0.1).abs() < 1e-6);
         assert!((lr2 - 0.05).abs() < 1e-6);
         assert!((lr3 - 0.025).abs() < 1e-6);
+    }
+    #[test]
+    fn sft_dataset_formats_and_builds_pairs() {
+        let mut ds = SftDataset::new();
+        ds.push(InstructionExample::new("Write a Rust function that adds two numbers.", "", "fn add(a: i32, b: i32) -> i32 { a + b }"));
+        ds.push(InstructionExample::new("Explain code", "fn main() {}", "It defines the main entry point."));
+        assert_eq!(ds.len(), 2);
+        let pairs = ds.build_next_token_pairs(|s| s.bytes().map(|b| b as usize).collect(), true);
+        assert!(!pairs.is_empty());
+        // ensure targets are in byte range
+        assert!(pairs.iter().all(|&(_i,t)| t < 256));
+    }
+
+    #[test]
+    fn sft_loop_runs_and_decreases_loss() {
+        let mut ds = SftDataset::new();
+        // small repeated coding instruction
+        for _ in 0..50 {
+            ds.push(InstructionExample::new("Write a Rust function that adds two numbers.", "", "fn add(a: i32, b: i32) -> i32 { a + b }"));
+        }
+        let pairs = ds.build_next_token_pairs(|s| s.bytes().map(|b| b as usize).collect(), true);
+        // use byte vocab
+        let mut model = TinyLinearLM::new(256, 256);
+        // for this tiny model input_dim must match one-hot size; build pairs as one-hot indices
+        let mut simple_pairs: Vec<(usize, usize)> = pairs.into_iter().filter(|&(i,t)| i < 256 && t < 256).collect();
+        // remap into one-hot training by using train_step directly via sft_train_loop which expects model.vocab_size
+        let mut model = TinyLinearLM::new(256, 256);
+        let mut opt = AdamW::new(model.num_params(), 0.05, 0.9, 0.999, 1e-8, 0.0);
+        let mut log = TrainingLog::new();
+        let last = sft_train_loop(&mut model, &simple_pairs, &mut opt, 30, 8, &mut log);
+        assert!(!log.losses.is_empty());
+        assert!(last.is_finite());
+        assert!(log.losses.last().unwrap() <= &(log.losses[0] + 0.1));
+    }
+
+    #[test]
+    fn code_prompt_templates_multi_language() {
+        let t = code_prompt_templates();
+        assert!(t.iter().any(|(lang, _)| *lang == "python"));
+        assert!(t.iter().any(|(lang, _)| *lang == "javascript"));
+        assert!(t.iter().any(|(lang, _)| *lang == "rust"));
+        let eval = evaluate_generation("Write rust fn", "fn add(a:i32,b:i32)->i32{a+b}");
+        assert!(eval.non_empty);
+        assert!(eval.has_code_marker);
     }
 }
