@@ -25,7 +25,7 @@ The project follows semantic versioning and is organized into a Cargo workspace 
 | 11 | [x] | Structured Tool Calling | v1.0.0-rc1 | Tool protocol & permissions | llm-tools | llm-model, llm-transformer |
 | 12 | [x] | Vision Encoder | v1.0.0-rc2 | Image preprocessing & patching | llm-vision | llm-tensor, llm-transformer |
 | 13 | [x] | Multimodal Integration | v1.0.0-rc3 | Text+image integration | llm-multimodal | llm-vision, llm-model, llm-transformer |
-| 14 | [ ] | Visual Debugging Workflows | v1.0.0 | Screenshot-to-code-fix | (multimodal) | llm-multimodal, llm-tools, llm-transformer |
+| 14 | [x] | Visual Debugging Workflows | v1.0.0 | Screenshot-to-code-fix | (multimodal) | llm-multimodal, llm-tools, llm-transformer |
 | 15 | [ ] | GPU Acceleration & Optimization | v1.1.0 | CUDA/Metal/Vulkan backends | (compute) | llm-compute, llm-transformer, llm-training |
 | 16 | [ ] | Stable Release | v1.0.0 | Production-ready, stable API | (all) | All prior |
 
@@ -233,7 +233,7 @@ The project follows semantic versioning and is organized into a Cargo workspace 
 | Field | Details |
 |-------|---------|
 | Version | v1.0.0 |
-| Status | [ ] Not started |
+| Status | [x] Complete |
 | Objectives | Complete visual debugging use case; end-to-end screenshot-to-code-fix; source analysis from visual feedback |
 | Planned Implementation | Enhanced multimodal pipeline for debugging; source code retrieval from project context; code modification suggestions from visual analysis; build/test cycle integration |
 | Dependencies | llm-multimodal, llm-tools, llm-transformer |
