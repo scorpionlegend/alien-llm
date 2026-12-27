@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.0.0 (2026-12-27)
+
+- Stabilized workspace release at v1.0.0.
+- Added CLI commands: 	okenize, 	rain, infer, eval, ersion.
+- Completed post-RC roadmap items N1-N7 (with documented caveats for GPU/real multi-node transport).
+- Full workspace tests passing. Pure-Rust policy audited.
+
+
 ## v1.0.0-rc.1 (2026-12-27)
 
 Release candidate for the first stable Alien LLM milestone series.
