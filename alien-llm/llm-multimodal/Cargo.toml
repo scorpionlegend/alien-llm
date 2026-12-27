@@ -7,4 +7,5 @@ authors.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+llm-vision = { path = "../llm-vision" }
 
