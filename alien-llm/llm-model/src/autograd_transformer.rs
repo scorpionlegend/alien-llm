@@ -240,7 +240,7 @@ pub fn train_step_autograd(
         // But ctx_var was a leaf in this forward; we didn't backprop from it.
         // So do manual: dL/dctx = (dL/dx_res approx) ... this is messy.
         // To keep it correct and simple, compute dL/dctx from Wo using its grad and x.
-        // Fallback: use gradient from Wo: dctx Ã¢â€°Ë† (grad_wo?) not right.
+        // Fallback: use gradient from Wo: dctx ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â°Ãƒâ€¹Ã¢â‚¬Â  (grad_wo?) not right.
         // Simpler: recompute using one-step manual chain from dlogits through out projection.
         let _ = (b, ag);
     }
@@ -592,8 +592,7 @@ mod tests {
         let ids: Vec<usize> = tok.encode(&corpus).iter().map(|&x| x as usize).collect();
         let vocab = tok.vocab_size().max(8);
         let mut model = TrainableTransformer::new(vocab, 16);
-        let pairs: Vec<(usize,usize)> = ids.windows(2).map(|w| (w[0], w[1])).collect();
-        let log = train_transformer_lm(&mut model, &pairs, 80, 0.01, 1.0);
+        let log = train_transformer_lm(&mut model, &ids, 16, 80, 0.01, 1.0);
         assert!(!log.losses.is_empty());
         let first = log.losses[0];
         let last = *log.losses.last().unwrap();

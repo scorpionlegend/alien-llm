@@ -23,7 +23,6 @@ pub struct Tokenizer {
 impl Tokenizer {
     pub fn new() -> Self {
         let mut t = Self { vocab: HashMap::new(), inv_vocab: BTreeMap::new(), merges: Vec::new(), special: HashMap::new(), next_id: 0 };
-        // register special tokens first
         for sp in [SpecialToken::Pad, SpecialToken::Unk, SpecialToken::Bos, SpecialToken::Eos] {
             let id = t.next_id; t.next_id += 1;
             t.vocab.insert(sp.as_str().to_string(), id);
@@ -41,88 +40,72 @@ impl Tokenizer {
         id
     }
 
-    // Train BPE from corpus: learn `num_merges` merges
+    /// Train BPE from corpus: learn `num_merges` merges.
+    /// Preserves whitespace by operating on full character sequences.
     pub fn train(&mut self, corpus: &[&str], num_merges: usize) {
-        // build initial word counts as char sequences
-        let mut word_freqs: HashMap<Vec<String>, usize> = HashMap::new();
+        // Build initial symbol sequences per "chunk" (split by lines to bound memory but keep newlines)
+        let mut chunks: Vec<Vec<String>> = Vec::new();
         for text in corpus {
-            for word in text.split_whitespace() {
-                let chars: Vec<String> = word.chars().map(|c| c.to_string()).collect();
-                *word_freqs.entry(chars).or_insert(0) += 1;
-            }
+            // Keep all characters, including whitespace/newlines/tabs.
+            let chars: Vec<String> = text.chars().map(|c| c.to_string()).collect();
+            if !chars.is_empty() { chunks.push(chars); }
         }
+        // Learn merges
         for _ in 0..num_merges {
-            // count adjacent pairs
             let mut pair_counts: HashMap<(String, String), usize> = HashMap::new();
-            for (word, &freq) in &word_freqs {
-                for i in 0..word.len().saturating_sub(1) {
-                    let pair = (word[i].clone(), word[i+1].clone());
-                    *pair_counts.entry(pair).or_insert(0) += freq;
+            for chunk in &chunks {
+                for i in 0..chunk.len().saturating_sub(1) {
+                    let pair = (chunk[i].clone(), chunk[i + 1].clone());
+                    *pair_counts.entry(pair).or_insert(0) += 1;
                 }
             }
-            let best = pair_counts.iter().max_by_key(|&(_, c)| c).map(|(p, _)| p.clone());
+            let best = pair_counts.into_iter().max_by_key(|(_, c)| *c).map(|(p, _)| p);
             match best {
                 Some(pair) => {
-                    self.merges.push(pair.clone());
-                    // apply merge to all words
-                    let mut new_freqs = HashMap::new();
-                    for (word, freq) in word_freqs.drain() {
-                        new_freqs.insert(apply_merge(&word, &pair), freq);
+                    // apply merge
+                    for chunk in &mut chunks {
+                        *chunk = apply_merge(chunk, &pair);
                     }
-                    word_freqs = new_freqs;
+                    self.merges.push(pair.clone());
+                    let merged = format!("{}{}", pair.0, pair.1);
+                    self.add_token(merged);
                 }
                 None => break,
             }
         }
-        // build vocab from final words + individual chars + merges
-        // register all chars
+        // Ensure all base chars are in vocab
         for text in corpus {
             for c in text.chars() {
                 self.add_token(c.to_string());
             }
         }
-        // register merged tokens by replaying merges
-        // register each merge result
+        // Ensure all merged tokens exist
         for (a, b) in &self.merges.clone() {
             let merged = format!("{}{}", a, b);
             self.add_token(merged);
         }
-        // register full words
-        for text in corpus {
-            for word in text.split_whitespace() {
-                self.add_token(word.to_string());
-            }
-        }
     }
 
     pub fn encode(&self, text: &str) -> Vec<u32> {
-        let mut out = Vec::new();
-        // handle special? simple: split whitespace, encode each word via BPE
-        for (wi, word) in text.split_whitespace().enumerate() {
-            if wi > 0 {
-                // space token? we skip; join with unk? We'll just concatenate word encodings
-            }
-            let mut symbols: Vec<String> = word.chars().map(|c| c.to_string()).collect();
-            // apply merges in order
-            for (a, b) in &self.merges {
-                let mut i = 0;
-                while i + 1 < symbols.len() {
-                    if symbols[i] == *a && symbols[i+1] == *b {
-                        symbols[i] = format!("{}{}", a, b);
-                        symbols.remove(i+1);
-                    } else {
-                        i += 1;
-                    }
+        if text.is_empty() { return vec![self.special[&SpecialToken::Unk]]; }
+        let mut symbols: Vec<String> = text.chars().map(|c| c.to_string()).collect();
+        for (a, b) in &self.merges {
+            let mut i = 0;
+            while i + 1 < symbols.len() {
+                if symbols[i] == *a && symbols[i + 1] == *b {
+                    symbols[i] = format!("{}{}", a, b);
+                    symbols.remove(i + 1);
+                } else {
+                    i += 1;
                 }
             }
-            for sym in symbols {
-                let id = self.vocab.get(&sym).copied().unwrap_or_else(|| self.special[&SpecialToken::Unk]);
-                out.push(id);
-            }
         }
-        if out.is_empty() {
-            out.push(self.special[&SpecialToken::Unk]);
+        let mut out = Vec::with_capacity(symbols.len());
+        for sym in symbols {
+            let id = self.vocab.get(&sym).copied().unwrap_or_else(|| self.special[&SpecialToken::Unk]);
+            out.push(id);
         }
+        if out.is_empty() { out.push(self.special[&SpecialToken::Unk]); }
         out
     }
 
@@ -130,20 +113,24 @@ impl Tokenizer {
         let mut s = String::new();
         for &id in ids {
             if let Some(tok) = self.inv_vocab.get(&id) {
-                // skip special tokens text? keep
                 if tok == SpecialToken::Pad.as_str() || tok == SpecialToken::Bos.as_str() || tok == SpecialToken::Eos.as_str() {
+                    continue;
+                }
+                if tok == SpecialToken::Unk.as_str() {
+                    // keep visible marker? better to skip unknown marker in decode
+                    // but preserve that something was unknown
+                    s.push_str("\u{FFFD}");
                     continue;
                 }
                 s.push_str(tok);
             } else {
-                s.push_str(SpecialToken::Unk.as_str());
+                s.push_str("\u{FFFD}");
             }
         }
         s
     }
 
     pub fn vocab_size(&self) -> usize { self.vocab.len() }
-
     pub fn bos(&self) -> u32 { self.special[&SpecialToken::Bos] }
     pub fn eos(&self) -> u32 { self.special[&SpecialToken::Eos] }
     pub fn pad(&self) -> u32 { self.special[&SpecialToken::Pad] }
@@ -154,12 +141,12 @@ impl Tokenizer {
         let mut f = std::fs::File::create(path)?;
         writeln!(f, "next_id\t{}", self.next_id)?;
         writeln!(f, "#merges")?;
-        for (a,b) in &self.merges {
-            writeln!(f, "{}\t{}", a, b)?;
+        for (a, b) in &self.merges {
+            writeln!(f, "{}\t{}", esc(a), esc(b))?;
         }
         writeln!(f, "#vocab")?;
         for (id, tok) in &self.inv_vocab {
-            writeln!(f, "{}\t{}", id, tok)?;
+            writeln!(f, "{}\t{}", id, esc(tok))?;
         }
         Ok(())
     }
@@ -167,9 +154,9 @@ impl Tokenizer {
     pub fn load(path: &std::path::Path) -> std::io::Result<Self> {
         let s = std::fs::read_to_string(path)?;
         let mut next_id: u32 = 0;
-        let mut merges: Vec<(String,String)> = Vec::new();
-        let mut vocab: std::collections::HashMap<String,u32> = std::collections::HashMap::new();
-        let mut inv_vocab: std::collections::BTreeMap<u32,String> = std::collections::BTreeMap::new();
+        let mut merges: Vec<(String, String)> = Vec::new();
+        let mut vocab: HashMap<String, u32> = HashMap::new();
+        let mut inv_vocab: BTreeMap<u32, String> = BTreeMap::new();
         let mut section = "";
         for line in s.lines() {
             if line.starts_with("next_id\t") {
@@ -180,11 +167,11 @@ impl Tokenizer {
             if line == "#vocab" { section = "vocab"; continue; }
             match section {
                 "merges" => {
-                    let mut parts = line.splitn(2,'\t');
+                    let mut parts = line.splitn(2, '\t');
                     if let (Some(a), Some(b)) = (parts.next(), parts.next()) { merges.push((unesc(a), unesc(b))); }
                 }
                 "vocab" => {
-                    let mut parts = line.splitn(2,'\t');
+                    let mut parts = line.splitn(2, '\t');
                     if let (Some(id_s), Some(tok)) = (parts.next(), parts.next()) {
                         if let Ok(id) = id_s.parse::<u32>() {
                             let t = unesc(tok);
@@ -196,7 +183,7 @@ impl Tokenizer {
                 _ => {}
             }
         }
-        let mut special = std::collections::HashMap::new();
+        let mut special = HashMap::new();
         for sp in [SpecialToken::Pad, SpecialToken::Unk, SpecialToken::Bos, SpecialToken::Eos] {
             if let Some(&id) = vocab.get(sp.as_str()) { special.insert(sp, id); }
         }
@@ -208,12 +195,26 @@ fn apply_merge(word: &[String], pair: &(String, String)) -> Vec<String> {
     let mut out = Vec::new();
     let mut i = 0;
     while i < word.len() {
-        if i + 1 < word.len() && word[i] == pair.0 && word[i+1] == pair.1 {
+        if i + 1 < word.len() && word[i] == pair.0 && word[i + 1] == pair.1 {
             out.push(format!("{}{}", pair.0, pair.1));
             i += 2;
         } else {
             out.push(word[i].clone());
             i += 1;
+        }
+    }
+    out
+}
+
+fn esc(s: &str) -> String {
+    let mut out = String::new();
+    for c in s.chars() {
+        match c {
+            '\\' => out.push_str("\\\\"),
+            '\t' => out.push_str("\\t"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            _ => out.push(c),
         }
     }
     out
@@ -227,6 +228,7 @@ fn unesc(s: &str) -> String {
             match chars.next() {
                 Some('t') => out.push('\t'),
                 Some('n') => out.push('\n'),
+                Some('r') => out.push('\r'),
                 Some('\\') => out.push('\\'),
                 Some(x) => { out.push('\\'); out.push(x); }
                 None => out.push('\\'),
@@ -243,15 +245,27 @@ pub fn version() -> &'static str { env!("CARGO_PKG_VERSION") }
 #[cfg(test)]
 mod tests {
     use super::*;
+
     #[test]
-    fn train_encode_decode() {
+    fn train_encode_decode_roundtrip() {
         let mut tok = Tokenizer::new();
-        tok.train(&["hello world", "hello there"], 10);
-        let ids = tok.encode("hello");
-        assert!(!ids.is_empty());
+        let corpus = "Hello world\nThis is a test.\nfn add(a: i32, b: i32) -> i32 { a + b }\n";
+        tok.train(&[corpus], 50);
+        let ids = tok.encode(corpus);
         let dec = tok.decode(&ids);
-        assert!(dec.contains("hello") || dec.contains("h"));
+        assert_eq!(dec, corpus);
     }
+
+    #[test]
+    fn roundtrip_preserves_whitespace_and_utf8() {
+        let mut tok = Tokenizer::new();
+        let corpus = "Hello  world\t tabs\nnewlines\nBrackets: []{}() quotes: \"' operators: +-*/ < >\nUTF8: café naïve ??\n";
+        tok.train(&[corpus], 80);
+        let ids = tok.encode(corpus);
+        let dec = tok.decode(&ids);
+        assert_eq!(dec, corpus);
+    }
+
     #[test]
     fn specials() {
         let tok = Tokenizer::new();

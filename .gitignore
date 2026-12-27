@@ -13,3 +13,7 @@ corpus.txt
 *.ckpt
 *.ckpt.tok
 
+
+*.ckpt.meta
+corpus/
+
