@@ -281,6 +281,6 @@ The project follows semantic versioning and is organized into a Cargo workspace 
 | [x] | Cross-Platform Support | Target Windows, Linux, macOS from the beginning. GPU acceleration is secondary and platform-specific. (CI matrix added; OS-specific code gated) |
 | [x] | Numerical Stability | Prioritize numerical stability & reproducibility. Deterministic tests where practical. Benchmark claims against documented hardware. (See docs/NUMERICAL_STABILITY.md, docs/BENCHMARKS.md) |
 | [x] | Documentation Standards | Distinguish implemented vs planned functionality. Identify incomplete features & future plans. Keep wiki and docs/ synchronized. (See docs/STATUS.md) |
-| [ ] | Versioning | Semantic versioning per milestones above; milestones may be revised as development progresses. |
+| [x] | Versioning | Semantic versioning per milestones above; milestones may be revised as development progresses. (Workspace versioned; current RC: v1.0.0-rc.1) |
 | [ ] | Community | GitHub repo organized for community contributions. CONTRIBUTING.md guides new contributors. CODE_OF_CONDUCT.md governs interactions. SECURITY.md handles vulnerability reporting. |
 
