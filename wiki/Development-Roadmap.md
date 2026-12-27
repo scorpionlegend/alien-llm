@@ -279,7 +279,7 @@ The project follows semantic versioning and is organized into a Cargo workspace 
 |--------|-------------|-------------|
 | [x] | Pure Rust Policy | All crates must remain Pure Rust compatible. No C/C++ deps, no Python wrappers, no external ML frameworks. Audit deps for Pure Rust compatibility. (Audited: no external deps) |
 | [x] | Cross-Platform Support | Target Windows, Linux, macOS from the beginning. GPU acceleration is secondary and platform-specific. (CI matrix added; OS-specific code gated) |
-| [ ] | Numerical Stability | Prioritize numerical stability & reproducibility. Deterministic tests where practical. Benchmark claims against documented hardware. |
+| [x] | Numerical Stability | Prioritize numerical stability & reproducibility. Deterministic tests where practical. Benchmark claims against documented hardware. (See docs/NUMERICAL_STABILITY.md, docs/BENCHMARKS.md) |
 | [ ] | Documentation Standards | Distinguish implemented vs planned functionality. Identify incomplete features & future plans. Keep wiki and docs/ synchronized. |
 | [ ] | Versioning | Semantic versioning per milestones above; milestones may be revised as development progresses. |
 | [ ] | Community | GitHub repo organized for community contributions. CONTRIBUTING.md guides new contributors. CODE_OF_CONDUCT.md governs interactions. SECURITY.md handles vulnerability reporting. |
