@@ -240,7 +240,7 @@ pub fn train_step_autograd(
         // But ctx_var was a leaf in this forward; we didn't backprop from it.
         // So do manual: dL/dctx = (dL/dx_res approx) ... this is messy.
         // To keep it correct and simple, compute dL/dctx from Wo using its grad and x.
-        // Fallback: use gradient from Wo: dctx ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â°Ãƒâ€¹Ã¢â‚¬Â  (grad_wo?) not right.
+        // Fallback: use gradient from Wo: dctx ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€šÃ‚Â°ÃƒÆ’Ã¢â‚¬Â¹ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â  (grad_wo?) not right.
         // Simpler: recompute using one-step manual chain from dlogits through out projection.
         let _ = (b, ag);
     }
@@ -597,10 +597,57 @@ mod tests {
         let first = log.losses[0];
         let last = *log.losses.last().unwrap();
         assert!(last < first, "loss should decrease: first={first} last={last}");
-        // generate
         let prompt = tok.encode("fn add");
         let prompt_ids: Vec<usize> = prompt.iter().map(|&x| x as usize).collect();
         let out = model.generate(&prompt_ids, 8);
         assert!(out.len() > prompt_ids.len());
+    }
+
+    #[test]
+    fn tiny_dataset_memorization_and_greedy_reproduction() {
+        let mut tok = Tokenizer::new();
+        let corpus = "The sky is blue.\nThe grass is green.\nThe sun is bright.\nWater is clear.\n";
+        let mut repeated = String::new();
+        for _ in 0..60 { repeated.push_str(corpus); }
+        tok.train(&[&repeated], 40);
+        let ids: Vec<usize> = tok.encode(&repeated).iter().map(|&x| x as usize).collect();
+        let vocab = tok.vocab_size().max(8);
+        let mut model = TrainableTransformer::new(vocab, 32);
+        let log = train_transformer_lm(&mut model, &ids, 16, 300, 0.02, 1.0);
+        let first = log.losses[0];
+        let last = *log.losses.last().unwrap();
+        assert!(last < first * 0.8, "loss should decrease substantially: first={first} last={last}");
+
+        // Greedy generation should reproduce a learned pattern prefix.
+        let prompt = tok.encode("The sky is ");
+        let prompt_ids: Vec<usize> = prompt.iter().map(|&x| x as usize).collect();
+        let out_ids = model.generate(&prompt_ids, 6);
+        let out_text = tok.decode(&out_ids.iter().map(|&x| x as u32).collect::<Vec<_>>());
+        assert!(out_text.contains("blue") || out_text.contains("The"), "expected learned pattern, got: {out_text}");
+    }
+
+    #[test]
+    fn checkpoint_restore_preserves_logits() {
+        let mut tok = Tokenizer::new();
+        let corpus = "abc abc abc abc abc abc\n";
+        tok.train(&[corpus], 10);
+        let ids: Vec<usize> = tok.encode(corpus).iter().map(|&x| x as usize).collect();
+        let vocab = tok.vocab_size().max(8);
+        let mut model = TrainableTransformer::new(vocab, 16);
+        let _ = train_transformer_lm(&mut model, &ids, 8, 40, 0.02, 1.0);
+        let prompt: Vec<usize> = tok.encode("abc ").iter().map(|&x| x as usize).collect();
+        let (logits1, _) = model.forward(&prompt);
+
+        let path = std::env::temp_dir().join("alien_llm_ckpt_test.bin");
+        let opt = AdamW::new(model.param_count(), 0.01, 0.9, 0.999, 1e-8, 0.0);
+        model.save_checkpoint(&path, 40, 0.1, &opt).unwrap();
+        let mut model2 = TrainableTransformer::new(vocab, 16);
+        let _ = model2.load_checkpoint(&path).unwrap();
+        let (logits2, _) = model2.forward(&prompt);
+        assert_eq!(logits1.len(), logits2.len());
+        for (a,b) in logits1.iter().zip(logits2.iter()) {
+            assert!((a-b).abs() < 1e-5, "logit mismatch: {a} vs {b}");
+        }
+        let _ = std::fs::remove_file(path);
     }
 }

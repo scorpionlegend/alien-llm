@@ -293,42 +293,66 @@ fn main() {
             let path = pos.get(0).cloned().unwrap_or_else(|| { usage(); std::process::exit(2); });
             let merges: usize = pos.get(1).and_then(|s| s.parse().ok()).unwrap_or(20);
             let load_path = get_flag(&args, "--load");
+            let seq_len = get_flag_usize(&args, "--seq-len", 64);
             let text = load_text(&path);
             let tok = load_or_train_tokenizer(load_path.as_deref(), &text, merges);
             let ids: Vec<usize> = tok.encode(&text).iter().map(|&x| x as usize).collect();
-            let pairs = make_next_token_pairs(&ids);
             let vocab = tok.vocab_size().max(8);
-            let d_model = get_flag_usize(&args, "--d-model", 32);
-            let mut model = TrainableTransformer::new(vocab, d_model);
-            if let Some(p) = load_path {
-                let (_opt, step, loss) = model.load_checkpoint(Path::new(&p)).expect("failed to load checkpoint");
+            let mut d_model = get_flag_usize(&args, "--d-model", 32);
+            let mut vocab_override: Option<usize> = None;
+            if let Some(ref p) = load_path { if let Some((v,d)) = load_meta(p) { vocab_override = Some(v); d_model = d; } }
+            let vocab_m = vocab_override.unwrap_or(vocab);
+            let mut model = TrainableTransformer::new(vocab_m, d_model);
+            if let Some(ref p) = load_path {
+                let (_opt, step, loss) = model.load_checkpoint(Path::new(p)).expect("failed to load checkpoint");
                 println!("loaded_checkpoint={} step={} loss={:.6}", p, step, loss);
             } else {
-                let seq_len = get_flag_usize(&args, "--seq-len", 64);
                 let _ = train_transformer_lm(&mut model, &ids, seq_len, 60, 0.01, 1.0);
             }
-            // simple eval: average loss on subset
-            let mut total = 0.0f32; let mut n = 0usize; let mut correct = 0usize;
-            let mut opt = AdamW::new(model.param_count(), 0.0, 0.9, 0.999, 1e-8, 0.0);
-            for &(inp,tgt) in pairs.iter().take(200) {
-                // compute loss without updating by using a copy-like approach: run forward manually via train_step on clone? no clone.
-                // approximate: use forward logits through generate path not available; skip update by setting lr 0
-                let loss = model.train_step(&[inp], &[tgt], &mut opt, 1.0); // lr 0 means no update
-                // accuracy: predict
-                let (logits, _) = model.forward(&[inp]);
-                let vocab_s = model.vocab_size;
-                let row = &logits[(logits.len()-vocab_s)..];
-                let mut best=0usize; let mut bv=f32::NEG_INFINITY; for (i,&v) in row.iter().enumerate(){ if v>bv{bv=v;best=i;} }
-                if best==tgt { correct+=1; }
-                total += loss; n+=1;
+            // proper sequence eval (no parameter updates)
+            let mut total_loss = 0.0f32;
+            let mut total_tokens: usize = 0;
+            let mut correct: usize = 0;
+            let mut samples: usize = 0;
+            let ctx = seq_len.max(2);
+            if ids.len() > ctx + 1 {
+                let max_start = ids.len() - (ctx + 1);
+                let max_samples = 100usize.min(max_start + 1);
+                for sidx in 0..max_samples {
+                    let start = (sidx * 13) % (max_start + 1);
+                    let window = &ids[start..start + ctx + 1];
+                    let inp = &window[..ctx];
+                    let tgt = &window[1..ctx + 1];
+                    let (logits, _) = model.forward(inp);
+                    let vs = model.vocab_size;
+                    for t in 0..inp.len() {
+                        let row = &logits[t*vs..(t+1)*vs];
+                        // stable softmax cross-entropy
+                        let mut maxv = f32::NEG_INFINITY;
+                        for &v in row { if v > maxv { maxv = v; } }
+                        let mut sumexp = 0.0f32;
+                        for &v in row { sumexp += (v - maxv).exp(); }
+                        let target = tgt[t].min(vs - 1);
+                        let logp = (row[target] - maxv) - sumexp.ln();
+                        total_loss += -logp;
+                        total_tokens += 1;
+                        let mut best=0usize; let mut bv=f32::NEG_INFINITY;
+                        for (i,&v) in row.iter().enumerate(){ if v>bv{bv=v;best=i;} }
+                        if best == target { correct += 1; }
+                    }
+                    samples += 1;
+                }
             }
-            let avg_loss = if n>0 { total/n as f32 } else {0.0};
-            println!("samples={}", n);
+            let avg_loss = if total_tokens > 0 { total_loss / total_tokens as f32 } else { 0.0 };
+            let ppl = avg_loss.exp();
+            println!("samples={}", samples);
+            println!("tokens_evaluated={}", total_tokens);
+            println!("vocab_size={}", model.vocab_size);
+            println!("seq_len={}", ctx);
             println!("avg_loss={:.6}", avg_loss);
-            println!("perplexity={:.6}", avg_loss.exp());
-            println!("accuracy={:.4}", if n>0 { correct as f32 / n as f32 } else {0.0});
-        }
-        "chat" => {
+            println!("perplexity={:.6}", ppl);
+            println!("accuracy={:.4}", if total_tokens > 0 { correct as f32 / total_tokens as f32 } else { 0.0 });
+        }        "chat" => {
             let pos = positional(&args);
             let path = pos.get(0).cloned().unwrap_or_else(|| { usage(); std::process::exit(2); });
             let load_path = get_flag(&args, "--load");
