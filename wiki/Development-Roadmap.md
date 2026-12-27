@@ -17,7 +17,7 @@ The project follows semantic versioning and is organized into a Cargo workspace 
 | 3 | [x] | Automatic Differentiation | v0.2.0 | Reverse-mode autograd | llm-autograd | llm-tensor |
 | 4 | [x] | Tokenizer | v0.3.0 | BPE tokenizer | llm-tokenizer | None |
 | 5 | [x] | Transformer Architecture | v0.4.0 | Decoder-only Transformer (RoPE, RMSNorm, SwiGLU) | llm-transformer | llm-tensor, llm-autograd |
-| 6 | [ ] | CPU Computation Engine | v0.5.0 | Optimized CPU kernels | llm-compute | llm-tensor, llm-autograd, llm-transformer |
+| 6 | [x] | CPU Computation Engine | v0.5.0 | Optimized CPU kernels | llm-compute | llm-tensor, llm-autograd, llm-transformer |
 | 7 | [ ] | Training Engine | v0.6.0 | Training loop, AdamW, checkpoints | llm-training | llm-tensor, llm-autograd, llm-transformer, llm-tokenizer |
 | 8 | [ ] | First Trained Alien Model | v0.7.0 | Train & validate first model | (all) | All prior |
 | 9 | [ ] | Inference Engine | v0.8.0 | Generation, sampling, windows | llm-inference | llm-tensor, llm-autograd, llm-transformer |
@@ -319,7 +319,7 @@ The project follows semantic versioning and is organized into a Cargo workspace 
 | Field | Details |
 |-------|---------|
 | Version | v0.5.0 |
-| Status | [ ] Not started |
+| Status | [x] Complete |
 | Objectives | Optimize CPU kernels for transformer ops; batched matmul; efficient forward/backward passes |
 | Planned Implementation | `llm-compute`: CPU kernels; optimized matmul (BLAS-like/portable); kernel fusion; memory layout optimizations; portable SIMD |
 | Dependencies | llm-tensor, llm-autograd, llm-transformer |
