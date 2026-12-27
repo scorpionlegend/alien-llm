@@ -1,6 +1,6 @@
 use std::env;
 use std::path::Path;
-use llm_dataset::Dataset;
+use llm_dataset::{Dataset, SplitConfig};
 use llm_tokenizer::Tokenizer;
 use llm_model::{AlienModel, make_next_token_pairs, train_model};
 use llm_model::autograd_transformer::{TrainableTransformer, train_transformer_lm};
@@ -20,6 +20,7 @@ fn usage() {
     eprintln!("  alien-llm eval-transformer <text-file> [merges] [--load ckpt] [--d-model N]");
     eprintln!("  alien-llm chat <text-file> [--load ckpt] [--d-model N] [--temp F] [--top-k N] [--max-new N]");
     eprintln!("  alien-llm chat-transformer <text-file> [--load ckpt] [--d-model N] [--temp F] [--top-k N] [--max-new N]");
+    eprintln!("  alien-llm split <path> [--train F] [--val F] [--test F] [--seed N]");
     eprintln!("  alien-llm version");
 }
 
@@ -40,10 +41,13 @@ fn get_flag_usize(args: &[String], name: &str, default: usize) -> usize {
 fn get_flag_f32(args: &[String], name: &str, default: f32) -> f32 {
     get_flag(args, name).and_then(|s| s.parse().ok()).unwrap_or(default)
 }
+fn get_flag_u64(args: &[String], name: &str, default: u64) -> u64 {
+    get_flag(args, name).and_then(|s| s.parse().ok()).unwrap_or(default)
+}
 
 fn positional(args: &[String]) -> Vec<String> {
     // skip program and command, skip flag pairs
-    let flags = ["--save","--load","--d-model","--lr","--top-k","--temp","--steps","--merges","--max-new","--seq-len"];
+    let flags = ["--save","--load","--d-model","--lr","--top-k","--temp","--steps","--merges","--max-new","--seq-len","--train","--val","--test","--seed"];
     let mut out = Vec::new();
     let mut i = 2; // after cmd
     while i < args.len() {
@@ -395,6 +399,42 @@ fn main() {
                 println!("{}", out);
             }
         }
+        "debug-generate" => {
+            let pos = positional(&args);
+            let path = pos.get(0).cloned().unwrap_or_else(|| { usage(); std::process::exit(2); });
+            let prompt = pos.get(1).cloned().unwrap_or_else(|| "The".into());
+            let max_new: usize = pos.get(2).and_then(|s| s.parse().ok()).unwrap_or(20);
+            let load_path = get_flag(&args, "--load");
+            let mut d_model = get_flag_usize(&args, "--d-model", 32);
+            let mut vocab_override: Option<usize> = None;
+            if let Some(ref p) = load_path { if let Some((v,d)) = load_meta(p) { vocab_override = Some(v); d_model = d; } }
+            let text = load_text(&path);
+            let tok = load_or_train_tokenizer(load_path.as_deref(), &text, 20);
+            let ids: Vec<usize> = tok.encode(&text).iter().map(|&x| x as usize).collect();
+            let vocab = vocab_override.unwrap_or_else(|| tok.vocab_size().max(8));
+            let mut model = TrainableTransformer::new(vocab, d_model);
+            if let Some(p) = load_path.clone() {
+                let (_opt, step, loss) = model.load_checkpoint(Path::new(&p)).expect("failed to load checkpoint");
+                println!("loaded_checkpoint={} step={} loss={:.6}", p, step, loss);
+            }
+            let mut ctx_ids: Vec<usize> = tok.encode(&prompt).iter().map(|&x| x as usize).collect();
+            println!("prompt_ids={:?}", ctx_ids);
+            for step in 0..max_new {
+                let window = if ctx_ids.len() > 64 { ctx_ids[ctx_ids.len()-64..].to_vec() } else { ctx_ids.clone() };
+                let (logits, _) = model.forward(&window);
+                let vs = model.vocab_size;
+                let row = &logits[(logits.len()-vs)..];
+                let mut indexed: Vec<(usize,f32)> = row.iter().copied().enumerate().collect();
+                indexed.sort_by(|a,b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+                let best = indexed[0].0;
+                let decoded = tok.decode(&[best as u32]);
+                let alts: Vec<String> = indexed.iter().take(5).map(|(i,v)| format!("{}:{}:{:.3}", i, tok.decode(&[*i as u32]).replace('\n',"\\n"), v)).collect();
+                println!("step={} pick={} '{}' logit={:.3} alts=[{}]", step, best, decoded.replace('\n',"\\n"), indexed[0].1, alts.join(", "));
+                ctx_ids.push(best);
+            }
+            let out = tok.decode(&ctx_ids.iter().map(|&x| x as u32).collect::<Vec<_>>());
+            println!("FULL={}", out);
+        }
         "chat-transformer" => {
             let pos = positional(&args);
             let path = pos.get(0).cloned().unwrap_or_else(|| { usage(); std::process::exit(2); });
@@ -436,6 +476,39 @@ fn main() {
                 });
                 let out: String = tok.decode(&out_ids.iter().map(|&x| x as u32).collect::<Vec<_>>());
                 println!("{}", out);
+            }
+        }
+        "split" => {
+            let pos = positional(&args);
+            let path = pos.get(0).cloned().unwrap_or_else(|| { usage(); std::process::exit(2); });
+            let seed = get_flag_u64(&args, "--seed", 42);
+            let train_ratio = get_flag_f32(&args, "--train", 0.8);
+            let val_ratio = get_flag_f32(&args, "--val", 0.1);
+            let test_ratio = get_flag_f32(&args, "--test", 0.1);
+            let p = Path::new(&path);
+            let ds = if p.is_dir() {
+                Dataset::load_from_dir(p, &["txt", "md", "rs", "py", "js", "ts", "toml", "json"]).expect("failed to load dataset directory")
+            } else {
+                Dataset::load_text_file(p).expect("failed to load dataset")
+            };
+            let cfg = SplitConfig { train_ratio, val_ratio, test_ratio, seed };
+            match ds.split(&cfg) {
+                Ok(split) => {
+                    println!("total_passages={}", split.total_passages);
+                    println!("unique_passages={}", split.unique_passages);
+                    println!("duplicates_removed={}", split.duplicate_passages_removed);
+                    println!("train_count={}", split.train.len());
+                    println!("validation_count={}", split.validation.len());
+                    println!("test_count={}", split.test.len());
+                    println!("train_ratio={:.4}", split.train_ratio);
+                    println!("validation_ratio={:.4}", split.val_ratio);
+                    println!("test_ratio={:.4}", split.test_ratio);
+                    println!("seed={}", split.seed);
+                }
+                Err(e) => {
+                    eprintln!("split error: {}", e);
+                    std::process::exit(2);
+                }
             }
         }
         "help" | "--help" | "-h" => usage(),

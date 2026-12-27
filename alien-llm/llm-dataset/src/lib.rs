@@ -71,6 +71,147 @@ impl Dataset {
     pub fn is_empty(&self) -> bool { self.samples.is_empty() }
 }
 
+#[derive(Clone, Debug)]
+pub struct SplitConfig {
+    pub train_ratio: f32,
+    pub val_ratio: f32,
+    pub test_ratio: f32,
+    pub seed: u64,
+}
+
+impl Default for SplitConfig {
+    fn default() -> Self {
+        Self { train_ratio: 0.8, val_ratio: 0.1, test_ratio: 0.1, seed: 42 }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct DatasetSplit {
+    pub train: Dataset,
+    pub validation: Dataset,
+    pub test: Dataset,
+    pub total_passages: usize,
+    pub unique_passages: usize,
+    pub duplicate_passages_removed: usize,
+    pub seed: u64,
+    pub train_ratio: f32,
+    pub val_ratio: f32,
+    pub test_ratio: f32,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum SplitError {
+    EmptyDataset,
+    InvalidRatio(String),
+    RatiosDoNotSumToOne { sum: f32 },
+    ZeroSplit(String),
+    DuplicateOnly,
+}
+
+impl std::fmt::Display for SplitError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            SplitError::EmptyDataset => write!(f, "dataset is empty"),
+            SplitError::InvalidRatio(s) => write!(f, "invalid ratio: {s}"),
+            SplitError::RatiosDoNotSumToOne { sum } => write!(f, "ratios must sum to 1.0 (got {sum})"),
+            SplitError::ZeroSplit(s) => write!(f, "split would be empty: {s}"),
+            SplitError::DuplicateOnly => write!(f, "dataset contains no unique passages after duplicate removal"),
+        }
+    }
+}
+
+impl std::error::Error for SplitError {}
+
+fn normalize_for_dedup(text: &str) -> String {
+    // Normalize line endings and trim trailing whitespace per line for duplicate detection only.
+    // Original text is preserved.
+    text.replace("\r\n", "\n").replace('\r', "\n")
+        .lines()
+        .map(|l| l.trim_end())
+        .collect::<Vec<_>>()
+        .join("\n")
+        .trim()
+        .to_string()
+}
+
+impl Dataset {
+    /// Split dataset into train/validation/test deterministically.
+    /// Duplicate detection key: normalized line endings + trimmed trailing whitespace/outer whitespace.
+    /// Policy: keep the first occurrence of each unique passage (by sorted source order as loaded), drop redundant copies.
+    pub fn split(&self, config: &SplitConfig) -> Result<DatasetSplit, SplitError> {
+        if self.samples.is_empty() { return Err(SplitError::EmptyDataset); }
+        for (name, r) in [("train", config.train_ratio), ("validation", config.val_ratio), ("test", config.test_ratio)] {
+            if !r.is_finite() || r < 0.0 { return Err(SplitError::InvalidRatio(format!("{name}={r}"))); }
+        }
+        let sum = config.train_ratio + config.val_ratio + config.test_ratio;
+        if (sum - 1.0).abs() > 1e-4 { return Err(SplitError::RatiosDoNotSumToOne { sum }); }
+
+        // Dedup (preserve first occurrence). Samples are expected to be in deterministic order (load_from_dir sorts).
+        let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
+        let mut unique: Vec<TextSample> = Vec::new();
+        let mut dup_count: usize = 0;
+        for s in &self.samples {
+            let key = normalize_for_dedup(&s.text);
+            if key.is_empty() { continue; }
+            if seen.insert(key) {
+                unique.push(s.clone());
+            } else {
+                dup_count += 1;
+            }
+        }
+        let total_passages = self.samples.len();
+        let unique_passages = unique.len();
+        if unique.is_empty() { return Err(SplitError::DuplicateOnly); }
+
+        // Deterministic shuffle of indices
+        let mut indices: Vec<usize> = (0..unique.len()).collect();
+        shuffle(&mut indices, config.seed);
+
+        let n = unique.len();
+        let mut n_train = ((n as f32) * config.train_ratio).round() as usize;
+        let mut n_val = ((n as f32) * config.val_ratio).round() as usize;
+        let mut n_test = n.saturating_sub(n_train + n_val);
+        // Adjust to sum exactly to n
+        if n_train + n_val > n { n_val = n.saturating_sub(n_train); n_test = 0; }
+        if n_train + n_val + n_test != n { n_test = n.saturating_sub(n_train + n_val); }
+        // Ensure non-empty splits when possible
+        if n >= 3 {
+            if n_train == 0 { n_train = 1; if n_val > 0 { n_val -= 1; } else if n_test > 0 { n_test -= 1; } }
+            if n_val == 0 { if n_train > 1 { n_train -= 1; n_val = 1; } else if n_test > 1 { n_test -= 1; n_val = 1; } }
+            if n_test == 0 { if n_train > 1 { n_train -= 1; n_test = 1; } else if n_val > 1 { n_val -= 1; n_test = 1; } }
+            // re-balance sum
+            let total = n_train + n_val + n_test;
+            if total != n { n_train += n - total; }
+        }
+        if n_train == 0 { return Err(SplitError::ZeroSplit("train".into())); }
+        if config.val_ratio > 0.0 && n_val == 0 { return Err(SplitError::ZeroSplit("validation".into())); }
+        if config.test_ratio > 0.0 && n_test == 0 { return Err(SplitError::ZeroSplit("test".into())); }
+
+        let mut train = Dataset::new();
+        let mut validation = Dataset::new();
+        let mut test = Dataset::new();
+        for (i, idx) in indices.iter().enumerate() {
+            let s = unique[*idx].clone();
+            if i < n_train { train.samples.push(s); }
+            else if i < n_train + n_val { validation.samples.push(s); }
+            else { test.samples.push(s); }
+        }
+        let actual_train = train.len() as f32 / n as f32;
+        let actual_val = validation.len() as f32 / n as f32;
+        let actual_test = test.len() as f32 / n as f32;
+        Ok(DatasetSplit {
+            train, validation, test,
+            total_passages,
+            unique_passages,
+            duplicate_passages_removed: dup_count,
+            seed: config.seed,
+            train_ratio: actual_train,
+            val_ratio: actual_val,
+            test_ratio: actual_test,
+        })
+    }
+}
+
 /// Deterministic shuffle (xorshift64*).
 pub fn shuffle<T>(items: &mut [T], seed: u64) {
     let mut state = if seed == 0 { 0x9E3779B97F4A7C15 } else { seed };
@@ -219,5 +360,88 @@ mod tests {
         let tokens: Vec<u32> = (0..10).collect();
         let w = sliding_windows(&tokens, 4, 2);
         assert_eq!(w, vec![vec![0,1,2,3], vec![2,3,4,5], vec![4,5,6,7], vec![6,7,8,9]]);
+    }
+
+    fn sample_dataset(n: usize) -> Dataset {
+        let mut ds = Dataset::new();
+        for i in 0..n {
+            ds.push_text(format!("s{i}.txt"), format!("passage number {i}"));
+        }
+        ds
+    }
+
+    #[test]
+    fn split_default_80_10_10() {
+        let ds = sample_dataset(100);
+        let split = ds.split(&SplitConfig::default()).unwrap();
+        assert_eq!(split.total_passages, 100);
+        assert_eq!(split.unique_passages, 100);
+        assert_eq!(split.duplicate_passages_removed, 0);
+        assert_eq!(split.train.len() + split.validation.len() + split.test.len(), 100);
+        assert_eq!(split.train.len(), 80);
+        assert_eq!(split.validation.len(), 10);
+        assert_eq!(split.test.len(), 10);
+    }
+
+    #[test]
+    fn split_custom_ratios() {
+        let ds = sample_dataset(20);
+        let cfg = SplitConfig { train_ratio: 0.7, val_ratio: 0.2, test_ratio: 0.1, seed: 7 };
+        let split = ds.split(&cfg).unwrap();
+        assert_eq!(split.train.len(), 14);
+        assert_eq!(split.validation.len(), 4);
+        assert_eq!(split.test.len(), 2);
+    }
+
+    #[test]
+    fn split_same_seed_identical() {
+        let ds = sample_dataset(50);
+        let cfg = SplitConfig { train_ratio: 0.8, val_ratio: 0.1, test_ratio: 0.1, seed: 123 };
+        let a = ds.split(&cfg).unwrap();
+        let b = ds.split(&cfg).unwrap();
+        let a_ids: Vec<String> = a.train.samples.iter().map(|s| s.source.clone()).collect();
+        let b_ids: Vec<String> = b.train.samples.iter().map(|s| s.source.clone()).collect();
+        assert_eq!(a_ids, b_ids);
+        assert_eq!(a.validation.samples.iter().map(|s| s.source.clone()).collect::<Vec<_>>(), b.validation.samples.iter().map(|s| s.source.clone()).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn split_different_seed_differs_when_possible() {
+        let ds = sample_dataset(50);
+        let a = ds.split(&SplitConfig { seed: 1, ..Default::default() }).unwrap();
+        let b = ds.split(&SplitConfig { seed: 2, ..Default::default() }).unwrap();
+        let a_ids: Vec<String> = a.train.samples.iter().map(|s| s.source.clone()).collect();
+        let b_ids: Vec<String> = b.train.samples.iter().map(|s| s.source.clone()).collect();
+        assert_ne!(a_ids, b_ids);
+    }
+
+    #[test]
+    fn split_removes_duplicates_and_prevents_crossing() {
+        let mut ds = Dataset::new();
+        for i in 0..10 { ds.push_text(format!("a{i}.txt"), format!("passage {i}")); }
+        // add duplicates
+        ds.push_text("dup1.txt", "passage 1");
+        ds.push_text("dup2.txt", "passage 2\n"); // normalized same as passage 2
+        let split = ds.split(&SplitConfig::default()).unwrap();
+        assert_eq!(split.total_passages, 12);
+        assert_eq!(split.unique_passages, 10);
+        assert_eq!(split.duplicate_passages_removed, 2);
+        let mut seen = std::collections::HashSet::new();
+        for s in split.train.samples.iter().chain(split.validation.samples.iter()).chain(split.test.samples.iter()) {
+            let key = super::normalize_for_dedup(&s.text);
+            assert!(seen.insert(key), "duplicate crossed split boundary");
+        }
+    }
+
+    #[test]
+    fn split_invalid_ratios_and_empty() {
+        let ds = sample_dataset(10);
+        let err = ds.split(&SplitConfig { train_ratio: 0.7, val_ratio: 0.2, test_ratio: 0.2, seed: 1 }).unwrap_err();
+        assert!(matches!(err, SplitError::RatiosDoNotSumToOne { .. }));
+        let err = ds.split(&SplitConfig { train_ratio: -0.1, val_ratio: 0.5, test_ratio: 0.6, seed: 1 }).unwrap_err();
+        assert!(matches!(err, SplitError::InvalidRatio(_)));
+        let empty = Dataset::new();
+        let err = empty.split(&SplitConfig::default()).unwrap_err();
+        assert!(matches!(err, SplitError::EmptyDataset));
     }
 }
