@@ -55,7 +55,7 @@ The project follows semantic versioning and is organized into a Cargo workspace 
 - [x] Implement deterministic dataset splitting. ? (completed)
 - [x] Establish training, validation, and test evaluation.
 - [x] Create coding-model evaluation benchmarks.
-- [ ] Establish GTX 1060 6GB hardware benchmarks.
+- [x] Establish GTX 1060 6GB hardware benchmarks.
 
 ## Phase 2 � Foundation model selection
 
