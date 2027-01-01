@@ -108,9 +108,9 @@ cargo run -p llm-cli -- benchmark-code <code-corpus.txt> 20 16 60 20
 
 | Date | Hardware | Command | Metric | Result |
 |------|----------|---------|--------|--------|
-| (pending) | GTX 1060 6GB (Pascal, sm_61, 6GB VRAM) | `cargo run -p llm-bench --release` | matmul 128x128x128 | TBD |
-| (pending) | GTX 1060 6GB (Pascal, sm_61, 6GB VRAM) | `cargo run -p llm-bench --release` | inference top-k (64 tokens) | TBD |
-| (pending) | GTX 1060 6GB (Pascal, sm_61, 6GB VRAM) | `cargo run -p llm-cli -- benchmark-code ...` | pass_rate | TBD |
+| 2027-01-01 | GTX 1060 6GB (Pascal, sm_61, 6GB VRAM) / i5-6400 4c/4t / 25.7GB RAM / Windows 10 | `cargo run -p llm-bench --release` | matmul 128x128x128 | 6.573 ms/iter, 0.638 GFLOP/s (100 iters) |
+| 2027-01-01 | GTX 1060 6GB (Pascal, sm_61, 6GB VRAM) / i5-6400 4c/4t / 25.7GB RAM / Windows 10 | `cargo run -p llm-bench --release` | inference top-k (64 tokens) | 0.362 ms, 176844.43 tokens/sec |
+| 2027-01-01 | GTX 1060 6GB (Pascal, sm_61, 6GB VRAM) / i5-6400 4c/4t / 25.7GB RAM / Windows 10 | `cargo run -p llm-cli -- benchmark-code ...` | pass_rate | TBD |
 
 ## Coding-Model Evaluation Benchmarks (Quality)
 
