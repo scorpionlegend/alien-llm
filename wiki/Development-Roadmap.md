@@ -59,7 +59,7 @@ The project follows semantic versioning and is organized into a Cargo workspace 
 
 ## Phase 2 � Foundation model selection
 
-- [ ] Evaluate Qwen3.5-4B.
+- [x] Evaluate Qwen3.5-4B (completed - see docs/FOUNDATION_MODEL_EVAL_QWEN35-4B.md).
 - [ ] Evaluate Gemma 4 E4B.
 - [ ] Evaluate architecture compatibility.
 - [ ] Evaluate vision support.
