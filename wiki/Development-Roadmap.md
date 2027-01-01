@@ -52,7 +52,7 @@ The project follows semantic versioning and is organized into a Cargo workspace 
 ## Phase 1 � Project foundation and evaluation
 
 - [x] Preserve existing scratch-trained Transformer.
-- [ ] Implement deterministic dataset splitting. ? (completed)
+- [x] Implement deterministic dataset splitting. ? (completed)
 - [ ] Establish training, validation, and test evaluation.
 - [ ] Create coding-model evaluation benchmarks.
 - [ ] Establish GTX 1060 6GB hardware benchmarks.
