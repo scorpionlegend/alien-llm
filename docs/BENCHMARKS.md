@@ -45,6 +45,73 @@ cargo build --workspace --release
 | 2026-12-27 | Kubuntu Linux x86_64 (Intel Core i5-4308U, 8GB RAM) | `cargo run -p llm-bench --release` | matmul 128x128x128 | 1.996 ms/iter, 2.102 GFLOP/s (100 iters) |
 | 2026-12-27 | Kubuntu Linux x86_64 (Intel Core i5-4308U, 8GB RAM) | `cargo run -p llm-bench --release` | inference top-k (64 tokens) | 0.108 ms, 592900.02 tokens/sec* |
 
+## GTX 1060 6GB Hardware Benchmarks (Pending)
+
+**Hardware target:** NVIDIA GeForce GTX 1060 6GB
+- Architecture: Pascal
+- VRAM: 6 GB dedicated
+- CUDA compute capability: 6.1 (`sm_61`)
+- Tensor Cores: None
+- Platform: Windows/Linux (PCIe)
+
+**Status:** Pending. No GTX 1060 6GB hardware is available in this session, and the GPU backend (Milestone 15 / Phase 3) has not been implemented yet. CPU-only pure-Rust build runs on any x86_64 machine; GPU-accelerated benchmarks require a GPU backend first.
+
+### Hardware spec collection (run on GTX 1060 machine)
+
+Before recording benchmarks, collect and document:
+
+```powershell
+# GPU details
+nvidia-smi --query-gpu=name,driver_version,memory.total,compute_cap --format=csv
+
+# CPU details
+wmic cpu get Name,NumberOfCores,NumberOfLogicalProcessors,MaxClockSpeed
+
+# System RAM
+wmic computersystem get TotalPhysicalMemory
+
+# OS details
+ver
+```
+
+### Prerequisites before running GTX 1060 benchmarks
+
+1. Implement GPU backend (wgpu/Vulkan or CUDA bindings behind feature gate) — see `llm-compute::gpu` stubs.
+2. Build with GPU feature enabled: `cargo build --workspace --release --features cuda` (or `metal`/`vulkan` as appropriate).
+3. Confirm GPU detection and CPU fallback work.
+
+### Benchmark commands to run on GTX 1060 machine
+
+```powershell
+# Full test suite on target
+cargo test --workspace --release
+
+# Performance micro-benchmarks
+cargo run -p llm-bench --release
+
+# Coding-model evaluation benchmark (quality, not speed)
+cargo run -p llm-cli -- benchmark-code <code-corpus.txt> 20 16 60 20
+```
+
+### Metrics to record for GTX 1060 6GB
+
+| Metric | Command | What to record |
+|--------|---------|----------------|
+| Matmul throughput | `cargo run -p llm-bench --release` | ms/iter, GFLOP/s for 128x128x128 and larger |
+| Inference throughput | `cargo run -p llm-bench --release` | tokens/sec for top-k/greedy |
+| VRAM usage | nvidia-smi or equivalent | MB used during inference/training |
+| Generation speed | `cargo run -p llm-cli -- infer-transformer` | tokens/sec, time-to-first-token |
+| Training step latency | `cargo run -p llm-cli -- train-transformer` | ms/step, loss convergence |
+| 4-bit quantization | cargo run with quantized model | VRAM reduction, quality impact |
+
+### Recording Template
+
+| Date | Hardware | Command | Metric | Result |
+|------|----------|---------|--------|--------|
+| (pending) | GTX 1060 6GB (Pascal, sm_61, 6GB VRAM) | `cargo run -p llm-bench --release` | matmul 128x128x128 | TBD |
+| (pending) | GTX 1060 6GB (Pascal, sm_61, 6GB VRAM) | `cargo run -p llm-bench --release` | inference top-k (64 tokens) | TBD |
+| (pending) | GTX 1060 6GB (Pascal, sm_61, 6GB VRAM) | `cargo run -p llm-cli -- benchmark-code ...` | pass_rate | TBD |
+
 ## Coding-Model Evaluation Benchmarks (Quality)
 
 Coding-model evaluation benchmarks measure **code generation quality**, not raw speed. They train a small model on a code corpus and evaluate whether generated output contains expected language keywords and constructs.
@@ -89,6 +156,7 @@ Each case has a prompt prefix and expected keywords that should appear in the ge
 - Full workspace test suite: passing (see CI/local run).
 - Performance benchmarks: methodology and baseline documented; hardware-specific numbers should be recorded per deployment target.
 - Coding-model evaluation benchmarks: 18 default cases across Rust/Python/JavaScript/Generic; CLI `benchmark-code` command implemented.
+- GTX 1060 6GB hardware benchmarks: pending — requires GTX 1060 6GB hardware and GPU backend implementation (Milestone 15 / Phase 3). No GPU benchmark numbers can be recorded without both.
 
-*Inference number is a micro-benchmark on a tiny reference model (no KV cache, small vocab/dim) and should not be interpreted as large-model throughput. Linux/macOS numbers should be recorded on target hardware using the same command.
+*Inference number is a micro-benchmark on a tiny reference model (no KV cache, small vocab/dim) and should not be interpreted as large-model throughput. Linux/macOS numbers should be recorded on target hardware using the same command. GTX 1060 6GB numbers require a GPU backend and actual Pascal hardware; do not fabricate or extrapolate GPU results from CPU micro-benchmarks.
 
