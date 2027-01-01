@@ -4,8 +4,8 @@
 
 This roadmap outlines the planned development milestones for the **Alien LLM** project, a Pure Rust LLM workspace capable of coding, understanding images, and using tools. The project now follows a **hybrid model development strategy** with two parallel tracks:
 
-- **Track A** — Existing open-weight foundation models adapted for local use (Qwen3.5-4B, Gemma 4 E4B, etc.)
-- **Track B** — Independent Alien models trained from scratch in Pure Rust
+- **Track A** ï¿½ Existing open-weight foundation models adapted for local use (Qwen3.5-4B, Gemma 4 E4B, etc.)
+- **Track B** ï¿½ Independent Alien models trained from scratch in Pure Rust
 
 Both tracks share the same runtime, CLI, and model-management infrastructure where technically practical.
 
@@ -49,15 +49,15 @@ The project follows semantic versioning and is organized into a Cargo workspace 
 
 --- 
 
-## Phase 1 — Project foundation and evaluation
+## Phase 1 ï¿½ Project foundation and evaluation
 
-- [ ] Preserve existing scratch-trained Transformer.
+- [x] Preserve existing scratch-trained Transformer.
 - [ ] Implement deterministic dataset splitting. ? (completed)
 - [ ] Establish training, validation, and test evaluation.
 - [ ] Create coding-model evaluation benchmarks.
 - [ ] Establish GTX 1060 6GB hardware benchmarks.
 
-## Phase 2 — Foundation model selection
+## Phase 2 ï¿½ Foundation model selection
 
 - [ ] Evaluate Qwen3.5-4B.
 - [ ] Evaluate Gemma 4 E4B.
@@ -67,7 +67,7 @@ The project follows semantic versioning and is organized into a Cargo workspace 
 - [ ] Compare quantization formats.
 - [ ] Select the first foundation model.
 
-## Phase 3 — Local inference infrastructure
+## Phase 3 ï¿½ Local inference infrastructure
 
 - [ ] Establish CPU inference.
 - [ ] Investigate wgpu/Vulkan GPU inference.
@@ -77,7 +77,7 @@ The project follows semantic versioning and is organized into a Cargo workspace 
 - [ ] Implement memory management.
 - [ ] Benchmark generation speed and VRAM use.
 
-## Phase 4 — Alien runtime
+## Phase 4 ï¿½ Alien runtime
 
 - [ ] Model registry.
 - [ ] Model downloader.
@@ -87,7 +87,7 @@ The project follows semantic versioning and is organized into a Cargo workspace 
 - [ ] Local API server.
 - [ ] Model management commands.
 
-## Phase 5 — Coding specialization
+## Phase 5 ï¿½ Coding specialization
 
 - [ ] Select and prepare programming datasets.
 - [ ] Supervised fine-tuning.
@@ -96,7 +96,7 @@ The project follows semantic versioning and is organized into a Cargo workspace 
 - [ ] Software-development instruction following.
 - [ ] Tool-use training.
 
-## Phase 6 — Unified Vision
+## Phase 6 ï¿½ Unified Vision
 
 - [ ] Image preprocessing.
 - [ ] Vision encoder support.
@@ -105,7 +105,7 @@ The project follows semantic versioning and is organized into a Cargo workspace 
 - [ ] UI debugging evaluation.
 - [ ] Image and text conversation support.
 
-## Phase 7 — Alien Tools
+## Phase 7 ï¿½ Alien Tools
 
 - [ ] Project inspection.
 - [ ] File reading and editing.
@@ -114,7 +114,7 @@ The project follows semantic versioning and is organized into a Cargo workspace 
 - [ ] Permission system.
 - [ ] Tool-use evaluation.
 
-## Phase 8 — Independent Alien model development
+## Phase 8 ï¿½ Independent Alien model development
 
 - [ ] Improve scratch-trained Transformer.
 - [ ] Develop coding-specific training.
@@ -123,7 +123,7 @@ The project follows semantic versioning and is organized into a Cargo workspace 
 - [ ] Investigate GRPO.
 - [ ] Compare independently trained models against adapted foundation models.
 
-## Phase 9 — Optimization and release
+## Phase 9 ï¿½ Optimization and release
 
 - [ ] Improve inference speed.
 - [ ] Reduce VRAM consumption.
@@ -229,23 +229,23 @@ Investigate GRPO and other reward-based training techniques later. Potential rew
 Organize the project around independent responsibilities. Inspect the existing workspace and preserve useful existing crates.
 
 Potential responsibilities include:
-- `llm-tokenizer` — tokenization.
-- `llm-model` — existing Transformer and scratch-trained model implementations.
-- `llm-dataset` — dataset loading, splitting, and processing.
-- `llm-eval` — model evaluation.
-- `llm-inference` — inference interfaces and generation.
-- `llm-runtime` — model loading and execution orchestration.
-- `llm-backend-cpu` — CPU inference.
-- `llm-backend-wgpu` — GPU inference using wgpu/Vulkan.
-- `llm-vision` — image preprocessing and multimodal input.
-- `llm-training` — training and fine-tuning infrastructure.
-- `llm-cli` — command-line interface.
+- `llm-tokenizer` ï¿½ tokenization.
+- `llm-model` ï¿½ existing Transformer and scratch-trained model implementations.
+- `llm-dataset` ï¿½ dataset loading, splitting, and processing.
+- `llm-eval` ï¿½ model evaluation.
+- `llm-inference` ï¿½ inference interfaces and generation.
+- `llm-runtime` ï¿½ model loading and execution orchestration.
+- `llm-backend-cpu` ï¿½ CPU inference.
+- `llm-backend-wgpu` ï¿½ GPU inference using wgpu/Vulkan.
+- `llm-vision` ï¿½ image preprocessing and multimodal input.
+- `llm-training` ï¿½ training and fine-tuning infrastructure.
+- `llm-cli` ï¿½ command-line interface.
 
 These are architectural suggestions, not mandatory crate names. Reuse existing crates and avoid unnecessary restructuring.
 
 ## Updated Roadmap
 
-See the milestone table above (Phases 1–9 map to the numbered milestones; N1–N6 post-RC items remain as tracked next steps).
+See the milestone table above (Phases 1ï¿½9 map to the numbered milestones; N1ï¿½N6 post-RC items remain as tracked next steps).
 
 ## Documentation Updates
 
