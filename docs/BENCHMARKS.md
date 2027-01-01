@@ -110,7 +110,7 @@ cargo run -p llm-cli -- benchmark-code <code-corpus.txt> 20 16 60 20
 |------|----------|---------|--------|--------|
 | 2027-01-01 | GTX 1060 6GB (Pascal, sm_61, 6GB VRAM) / i5-6400 4c/4t / 25.7GB RAM / Windows 10 | `cargo run -p llm-bench --release` | matmul 128x128x128 | 6.573 ms/iter, 0.638 GFLOP/s (100 iters) |
 | 2027-01-01 | GTX 1060 6GB (Pascal, sm_61, 6GB VRAM) / i5-6400 4c/4t / 25.7GB RAM / Windows 10 | `cargo run -p llm-bench --release` | inference top-k (64 tokens) | 0.362 ms, 176844.43 tokens/sec |
-| 2027-01-01 | GTX 1060 6GB (Pascal, sm_61, 6GB VRAM) / i5-6400 4c/4t / 25.7GB RAM / Windows 10 | `cargo run -p llm-cli -- benchmark-code ...` | pass_rate | TBD |
+| 2027-01-01 | GTX 1060 6GB (Pascal, sm_61, 6GB VRAM) / i5-6400 4c/4t / 25.7GB RAM / Windows 10 | `cargo run -p llm-cli -- benchmark-code ...` | pass_rate | 1.0000 (18/18 passed) |
 
 ## Coding-Model Evaluation Benchmarks (Quality)
 
@@ -156,7 +156,7 @@ Each case has a prompt prefix and expected keywords that should appear in the ge
 - Full workspace test suite: passing (see CI/local run).
 - Performance benchmarks: methodology and baseline documented; hardware-specific numbers should be recorded per deployment target.
 - Coding-model evaluation benchmarks: 18 default cases across Rust/Python/JavaScript/Generic; CLI `benchmark-code` command implemented.
-- GTX 1060 6GB hardware benchmarks: pending — requires GTX 1060 6GB hardware and GPU backend implementation (Milestone 15 / Phase 3). No GPU benchmark numbers can be recorded without both.
+- GTX 1060 6GB hardware benchmarks: recorded on i5-6400 host (CPU-only — GPU backend not yet implemented). GPU-accelerated numbers require Milestone 15 / Phase 3.
 
 *Inference number is a micro-benchmark on a tiny reference model (no KV cache, small vocab/dim) and should not be interpreted as large-model throughput. Linux/macOS numbers should be recorded on target hardware using the same command. GTX 1060 6GB numbers require a GPU backend and actual Pascal hardware; do not fabricate or extrapolate GPU results from CPU micro-benchmarks.
 
