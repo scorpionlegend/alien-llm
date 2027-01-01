@@ -6,6 +6,7 @@ use llm_model::{AlienModel, make_next_token_pairs, train_model};
 use llm_model::autograd_transformer::{TrainableTransformer, train_transformer_lm};
 use llm_training::AdamW;
 use llm_inference::{generate as infer_generate, GenerationConfig, SamplingStrategy};
+use llm_eval;
 
 fn usage() {
     eprintln!("Alien LLM v{}", env!("CARGO_PKG_VERSION"));
@@ -17,6 +18,7 @@ fn usage() {
     eprintln!("  alien-llm train-transformer <text-file> [steps] [merges] [--save ckpt] [--d-model N] [--seq-len N] [--split-seed N] [--train F] [--val F] [--test F]");
     eprintln!("  alien-llm infer-transformer <text-file> <prompt> [max_new_tokens] [--load ckpt] [--d-model N]");
     eprintln!("  alien-llm eval-transformer <text-file> [merges] [--load ckpt] [--d-model N] [--seq-len N] [--split-seed N] [--train F] [--val F] [--test F]");
+    eprintln!("  alien-llm benchmark-code <text-file> [merges] [dim] [steps] [max_new]");
     eprintln!("  alien-llm chat <text-file> [--load ckpt] [--d-model N] [--temp F] [--top-k N] [--max-new N]");
     eprintln!("  alien-llm chat-transformer <text-file> [--load ckpt] [--d-model N] [--temp F] [--top-k N] [--max-new N]");
     eprintln!("  alien-llm split <path> [--train F] [--val F] [--test F] [--seed N]");
@@ -497,6 +499,47 @@ fn main() {
                 println!("saved_checkpoint={}", p);
                 println!("saved_tokenizer={}", tp);
                 println!("saved_meta={}", meta_sidecar(&p));
+            }
+        }
+        "benchmark-code" => {
+            let pos = positional(&args);
+            let path = pos.get(0).cloned().unwrap_or_else(|| { usage(); std::process::exit(2); });
+            let merges: usize = pos.get(1).and_then(|s| s.parse().ok()).unwrap_or(20);
+            let dim: usize = pos.get(2).and_then(|s| s.parse().ok()).unwrap_or(16);
+            let steps: usize = pos.get(3).and_then(|s| s.parse().ok()).unwrap_or(60);
+            let max_new: usize = pos.get(4).and_then(|s| s.parse().ok()).unwrap_or(20);
+
+            let p = Path::new(&path);
+            let text = if p.is_dir() {
+                let ds = Dataset::load_from_dir(p, &["txt", "md", "rs", "py", "js", "ts", "toml", "json"]).expect("failed to load dataset directory");
+                ds.samples.iter().map(|s| s.text.as_str()).collect::<Vec<_>>().join("\n")
+            } else {
+                std::fs::read_to_string(p).expect("failed to read text file")
+            };
+
+            let summary = llm_eval::run_code_benchmark(&text, merges, dim, steps, max_new);
+
+            println!("coding-model evaluation benchmark");
+            println!("total_cases={}", summary.total_cases);
+            println!("passed_cases={}", summary.passed_cases);
+            println!("failed_cases={}", summary.failed_cases);
+            println!("pass_rate={:.4}", summary.pass_rate);
+            println!("avg_keyword_match={:.4}", summary.avg_keyword_match);
+            println!("forbidden_violations={}", summary.forbidden_violations);
+            println!();
+            for r in &summary.cases {
+                println!(
+                    "  [{}] {} ({}) matched={}/{} passed={}",
+                    if r.passed { "PASS" } else { "FAIL" },
+                    r.name,
+                    r.language,
+                    r.matched,
+                    r.total,
+                    r.passed
+                );
+                if !r.output.is_empty() {
+                    println!("      output: {}", r.output.trim_end().chars().take(80).collect::<String>());
+                }
             }
         }
         "infer-transformer" => {

@@ -45,10 +45,50 @@ cargo build --workspace --release
 | 2026-12-27 | Kubuntu Linux x86_64 (Intel Core i5-4308U, 8GB RAM) | `cargo run -p llm-bench --release` | matmul 128x128x128 | 1.996 ms/iter, 2.102 GFLOP/s (100 iters) |
 | 2026-12-27 | Kubuntu Linux x86_64 (Intel Core i5-4308U, 8GB RAM) | `cargo run -p llm-bench --release` | inference top-k (64 tokens) | 0.108 ms, 592900.02 tokens/sec* |
 
+## Coding-Model Evaluation Benchmarks (Quality)
+
+Coding-model evaluation benchmarks measure **code generation quality**, not raw speed. They train a small model on a code corpus and evaluate whether generated output contains expected language keywords and constructs.
+
+### How to Run
+
+```powershell
+# Create a code corpus file (plain text with code snippets, one per line or block)
+# Then run:
+cargo run -p llm-cli -- benchmark-code <code-file> [merges] [dim] [steps] [max_new_tokens]
+```
+
+Example:
+```powershell
+cargo run -p llm-cli -- benchmark-code code_corpus.txt 20 16 60 20
+```
+
+### Output
+
+- `total_cases` — number of code evaluation cases run
+- `passed_cases` / `failed_cases` — pass/fail count
+- `pass_rate` — fraction of cases where all expected keywords appeared
+- `avg_keyword_match` — average keyword match ratio across all cases
+- `forbidden_violations` — count of forbidden keywords found in output
+- Per-case: language, matched/total keywords, pass/fail, truncated output
+
+### Default Code Evaluation Cases
+
+18 cases across 4 language families:
+
+| Language | Cases |
+|----------|-------|
+| Rust | rust_add, rust_main, rust_struct, rust_impl, rust_match, rust_loop |
+| Python | python_def, python_class, python_if, python_for, python_list |
+| JavaScript | js_function, js_arrow, js_for, js_if |
+| Generic | general_function, general_return, general_print |
+
+Each case has a prompt prefix and expected keywords that should appear in the generated output.
+
 ## Acceptance Status
 
 - Full workspace test suite: passing (see CI/local run).
-- Benchmarks: methodology and baseline documented; hardware-specific numbers should be recorded per deployment target.
+- Performance benchmarks: methodology and baseline documented; hardware-specific numbers should be recorded per deployment target.
+- Coding-model evaluation benchmarks: 18 default cases across Rust/Python/JavaScript/Generic; CLI `benchmark-code` command implemented.
 
 *Inference number is a micro-benchmark on a tiny reference model (no KV cache, small vocab/dim) and should not be interpreted as large-model throughput. Linux/macOS numbers should be recorded on target hardware using the same command.
 
