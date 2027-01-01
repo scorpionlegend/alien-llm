@@ -53,7 +53,7 @@ The project follows semantic versioning and is organized into a Cargo workspace 
 
 - [x] Preserve existing scratch-trained Transformer.
 - [x] Implement deterministic dataset splitting. ? (completed)
-- [ ] Establish training, validation, and test evaluation.
+- [x] Establish training, validation, and test evaluation.
 - [ ] Create coding-model evaluation benchmarks.
 - [ ] Establish GTX 1060 6GB hardware benchmarks.
 
